@@ -1,267 +1,119 @@
 import { useState, useEffect, useRef } from 'react';
-import { Phone, Mail, MapPin, Globe, Upload, Save, Loader2, Trash2 } from 'lucide-react';
+import { Upload, Save, Loader2, Trash2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import { baseurl } from '@/Baseurl/baseurl';
 
-interface CompanySettings {
-  id?: number;
-  name: string;
-  short_name: string;
-  description: string;
-  gstin: string;
-  working_hours: string;
-  address: string;
-  phone: string;
-  whatsapp: string;
-  email: string;
-  linkedin: string;
-  twitter: string;
-  facebook: string;
-  youtube: string;
-  instagram: string;
-  logo_url: string;
-}
+const empty = {
+  name: '', short_name: '', gstin: '', working_hours: '', address: '',
+  phone: '', whatsapp: '', email: '', logo_url: '',
+};
+type Settings = typeof empty;
+
+const fields: { key: keyof Settings; label: string; type?: string }[] = [
+  { key: 'name', label: 'Company Name *' },
+  { key: 'short_name', label: 'Short Name' },
+  { key: 'phone', label: 'Phone', type: 'tel' },
+  { key: 'whatsapp', label: 'WhatsApp', type: 'tel' },
+  { key: 'email', label: 'Email', type: 'email' },
+  { key: 'gstin', label: 'GSTIN' },
+  { key: 'working_hours', label: 'Working Hours' },
+];
 
 export function AdminSettings() {
+  const [settings, setSettings] = useState<Settings>(empty);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [settings, setSettings] = useState<CompanySettings>({
-    name: '',
-    short_name: '',
-    description: '',
-    gstin: '',
-    working_hours: '',
-    address: '',
-    phone: '',
-    whatsapp: '',
-    email: '',
-    linkedin: '',
-    twitter: '',
-    facebook: '',
-    youtube: '',
-    instagram: '',
-    logo_url: ''
-  });
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Fetch settings on load
-  useEffect(() => {
-    fetchSettings();
-  }, []);
-
-  const fetchSettings = async () => {
+  const load = async () => {
     try {
-      setLoading(true);
-      const response = await fetch(`${baseurl}/api/settings/`);
-      const data = await response.json();
-      if (data.success) {
-        setSettings(data.data);
-      }
-    } catch (error) {
-      console.error('Error fetching settings:', error);
+      const res = await fetch(`${baseurl}/api/settings/`, { cache: 'no-store' });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.message);
+      const next = { ...empty };
+      (Object.keys(empty) as (keyof Settings)[]).forEach((k) => {
+        next[k] = json.data[k] ?? '';
+      });
+      setSettings(next);
+    } catch {
       toast.error('Failed to load settings');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCompanySave = async () => {
+  useEffect(() => { load(); }, []);
+
+  const set = (key: keyof Settings, value: string) =>
+    setSettings((prev) => ({ ...prev, [key]: value }));
+
+  // One helper for save, logo upload and logo delete
+  const send = async (url: string, options: RequestInit, success: string) => {
     try {
-      setSubmitting(true);
-      const response = await fetch(`${baseurl}/api/settings/company`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: settings.name,
-          short_name: settings.short_name,
-          description: settings.description,
-          gstin: settings.gstin,
-          working_hours: settings.working_hours,
-          address: settings.address,
-        }),
-      });
-      
-      const data = await response.json();
-      if (data.success) {
-        toast.success('Company details saved successfully');
-        fetchSettings();
-      } else {
-        toast.error(data.message || 'Failed to save company details');
-      }
-    } catch (error) {
-      console.error('Error saving company details:', error);
-      toast.error('Failed to save company details');
+      setBusy(true);
+      const res = await fetch(`${baseurl}/api/settings/${url}`, options);
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message);
+      toast.success(success);
+      return true;
+    } catch (err) {
+      toast.error((err as Error).message || 'Request failed');
+      return false;
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handleSocialSave = async () => {
-    try {
-      setSubmitting(true);
-      const response = await fetch(`${baseurl}/api/settings/social`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          linkedin: settings.linkedin,
-          twitter: settings.twitter,
-          facebook: settings.facebook,
-          youtube: settings.youtube,
-          instagram: settings.instagram,
-        }),
-      });
-      
-      const data = await response.json();
-      if (data.success) {
-        toast.success('Social links saved successfully');
-        fetchSettings();
-      } else {
-        toast.error(data.message || 'Failed to save social links');
-      }
-    } catch (error) {
-      console.error('Error saving social links:', error);
-      toast.error('Failed to save social links');
-    } finally {
-      setSubmitting(false);
-    }
+  const handleSave = async () => {
+    if (!settings.name.trim()) return toast.error('Company name is required');
+    const { logo_url, ...body } = settings;
+    const ok = await send('company', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }, 'Company details saved');
+    if (ok) load();
   };
 
-  const handleContactSave = async () => {
-    try {
-      setSubmitting(true);
-      const response = await fetch(`${baseurl}/api/settings/contact`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          phone: settings.phone,
-          whatsapp: settings.whatsapp,
-          email: settings.email,
-          address: settings.address,
-        }),
-      });
-      
-      const data = await response.json();
-      if (data.success) {
-        toast.success('Contact info saved successfully');
-        fetchSettings();
-      } else {
-        toast.error(data.message || 'Failed to save contact info');
-      }
-    } catch (error) {
-      console.error('Error saving contact info:', error);
-      toast.error('Failed to save contact info');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  // Logo changes only update logo_url, so unsaved typing is not lost
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
-
-    // Validate file type
-    const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
-    if (!validTypes.includes(file.type)) {
-      toast.error('Please upload a valid image file (JPEG, PNG, GIF, WEBP, or SVG)');
-      e.target.value = '';
-      return;
-    }
-
-    // Validate file size (max 2MB)
     if (file.size > 2 * 1024 * 1024) {
-      toast.error('Logo must be less than 2MB');
-      e.target.value = '';
-      return;
+      input.value = '';
+      return toast.error('Logo must be less than 2MB');
     }
-
+    const form = new FormData();
+    form.append('logo', file);
     try {
-      setSubmitting(true);
-      const formData = new FormData();
-      formData.append('logo', file);
-      
-      // Also send existing settings to keep them intact
-      formData.append('name', settings.name);
-      formData.append('short_name', settings.short_name);
-      formData.append('description', settings.description);
-      formData.append('gstin', settings.gstin);
-      formData.append('working_hours', settings.working_hours);
-      formData.append('address', settings.address);
-      formData.append('phone', settings.phone);
-      formData.append('whatsapp', settings.whatsapp);
-      formData.append('email', settings.email);
-      formData.append('linkedin', settings.linkedin);
-      formData.append('twitter', settings.twitter);
-      formData.append('facebook', settings.facebook);
-      formData.append('youtube', settings.youtube);
-      formData.append('instagram', settings.instagram);
-
-      const response = await fetch(`${baseurl}/api/settings/`, {
-        method: 'PUT',
-        body: formData,
-      });
-      
-      const data = await response.json();
-      if (data.success) {
-        toast.success('Logo uploaded successfully');
-        fetchSettings();
-      } else {
-        toast.error(data.message || 'Failed to upload logo');
-      }
-    } catch (error) {
-      console.error('Error uploading logo:', error);
-      toast.error('Failed to upload logo');
+      setBusy(true);
+      const res = await fetch(`${baseurl}/api/settings/logo`, { method: 'PUT', body: form });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message);
+      set('logo_url', json.data.logo_url);
+      toast.success('Logo uploaded');
+    } catch (err) {
+      toast.error((err as Error).message || 'Failed to upload logo');
     } finally {
-      setSubmitting(false);
-      e.target.value = '';
+      setBusy(false);
+      input.value = '';
     }
   };
 
   const handleDeleteLogo = async () => {
-    try {
-      setSubmitting(true);
-      const response = await fetch(`${baseurl}/api/settings/logo`, {
-        method: 'DELETE',
-      });
-      
-      const data = await response.json();
-      if (data.success) {
-        toast.success('Logo deleted successfully');
-        fetchSettings();
-      } else {
-        toast.error(data.message || 'Failed to delete logo');
-      }
-    } catch (error) {
-      console.error('Error deleting logo:', error);
-      toast.error('Failed to delete logo');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleUploadClick = () => {
-    fileInputRef.current?.click();
+    if (await send('logo', { method: 'DELETE' }, 'Logo deleted')) set('logo_url', '');
   };
 
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
-        <div className="text-center">
-          <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-          <p className="mt-4 text-muted-foreground">Loading settings...</p>
-        </div>
+        <Loader2 className="h-12 w-12 animate-spin text-primary" />
       </div>
     );
   }
@@ -270,271 +122,59 @@ export function AdminSettings() {
     <div className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold">Settings</h2>
-        <p className="text-sm text-muted-foreground">Manage company details, social links, and contact information</p>
+        <p className="text-sm text-muted-foreground">Manage company and contact details</p>
       </div>
 
-      <Tabs defaultValue="company">
-        <TabsList>
-          <TabsTrigger value="company">Company Details</TabsTrigger>
-          <TabsTrigger value="social">Social Links</TabsTrigger>
-          <TabsTrigger value="contact">Contact Info</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="company" className="mt-4">
-          <Card className="p-6">
-            <div className="space-y-4">
-              <div className="flex items-center gap-4 pb-4 border-b">
-                <div className="relative">
-                  {settings.logo_url ? (
-                    <img 
-                      src={`${baseurl}${settings.logo_url}`} 
-                      alt="Company Logo" 
-                      className="w-16 h-16 rounded-2xl object-cover border"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center text-primary-foreground font-bold text-xl">
-                      {settings.short_name?.charAt(0).toUpperCase() || 'C'}
-                    </div>
-                  )}
-                </div>
-                <div className="flex-1">
-                  <h3 className="font-semibold">Company Logo</h3>
-                  <p className="text-xs text-muted-foreground mb-2">Upload your company logo (PNG, SVG, max 2MB)</p>
-                  <div className="flex gap-2">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      type="button" 
-                      onClick={handleUploadClick}
-                      disabled={submitting}
-                    >
-                      <Upload className="w-3.5 h-3.5 mr-1.5" /> Upload Logo
-                    </Button>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handleLogoUpload}
-                      className="hidden"
-                      disabled={submitting}
-                    />
-                    {settings.logo_url && (
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        type="button" 
-                        onClick={handleDeleteLogo}
-                        disabled={submitting}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Remove Logo
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="s-name" className="text-xs">Company Name *</Label>
-                  <Input 
-                    id="s-name" 
-                    value={settings.name} 
-                    onChange={(e) => setSettings({ ...settings, name: e.target.value })} 
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="s-short" className="text-xs">Short Name</Label>
-                  <Input 
-                    id="s-short" 
-                    value={settings.short_name} 
-                    onChange={(e) => setSettings({ ...settings, short_name: e.target.value })} 
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="s-desc" className="text-xs">Description</Label>
-                <Textarea 
-                  id="s-desc" 
-                  value={settings.description} 
-                  onChange={(e) => setSettings({ ...settings, description: e.target.value })} 
-                  className="resize-none" 
-                  rows={3} 
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="s-gst" className="text-xs">GSTIN</Label>
-                  <Input 
-                    id="s-gst" 
-                    value={settings.gstin} 
-                    onChange={(e) => setSettings({ ...settings, gstin: e.target.value })} 
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="s-hours" className="text-xs">Working Hours</Label>
-                  <Input 
-                    id="s-hours" 
-                    value={settings.working_hours} 
-                    onChange={(e) => setSettings({ ...settings, working_hours: e.target.value })} 
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="s-addr" className="text-xs">Address</Label>
-                <Textarea 
-                  id="s-addr" 
-                  value={settings.address} 
-                  onChange={(e) => setSettings({ ...settings, address: e.target.value })} 
-                  className="resize-none" 
-                  rows={2} 
-                />
-              </div>
-
-              <Button onClick={handleCompanySave} disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Saving...
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4 mr-1.5" /> Save Changes
-                  </>
-                )}
+      <Card className="p-6 space-y-4">
+        <div className="flex items-center gap-4 pb-4 border-b">
+          {settings.logo_url ? (
+            <img src={`${baseurl}${settings.logo_url}`} alt="Company Logo"
+              className="w-16 h-16 rounded-2xl object-cover border" />
+          ) : (
+            <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center text-primary-foreground font-bold text-xl">
+              {settings.short_name.charAt(0).toUpperCase() || 'C'}
+            </div>
+          )}
+          <div>
+            <h3 className="font-semibold">Company Logo</h3>
+            <p className="text-xs text-muted-foreground mb-2">PNG, JPG, WEBP or SVG, max 2MB</p>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" type="button" disabled={busy}
+                onClick={() => fileRef.current?.click()}>
+                <Upload className="w-3.5 h-3.5 mr-1.5" /> Upload Logo
               </Button>
-            </div>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="social" className="mt-4">
-          <Card className="p-6 space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="social-linkedin" className="text-xs flex items-center gap-1">
-                <Globe className="w-3 h-3" /> LinkedIn
-              </Label>
-              <Input 
-                id="social-linkedin" 
-                value={settings.linkedin} 
-                onChange={(e) => setSettings({ ...settings, linkedin: e.target.value })} 
-                placeholder="https://linkedin.com/company/yourcompany"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="social-twitter" className="text-xs">Twitter / X</Label>
-              <Input 
-                id="social-twitter" 
-                value={settings.twitter} 
-                onChange={(e) => setSettings({ ...settings, twitter: e.target.value })} 
-                placeholder="https://twitter.com/yourcompany"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="social-facebook" className="text-xs">Facebook</Label>
-              <Input 
-                id="social-facebook" 
-                value={settings.facebook} 
-                onChange={(e) => setSettings({ ...settings, facebook: e.target.value })} 
-                placeholder="https://facebook.com/yourcompany"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="social-youtube" className="text-xs">YouTube</Label>
-              <Input 
-                id="social-youtube" 
-                value={settings.youtube} 
-                onChange={(e) => setSettings({ ...settings, youtube: e.target.value })} 
-                placeholder="https://youtube.com/yourcompany"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="social-instagram" className="text-xs">Instagram</Label>
-              <Input 
-                id="social-instagram" 
-                value={settings.instagram} 
-                onChange={(e) => setSettings({ ...settings, instagram: e.target.value })} 
-                placeholder="https://instagram.com/yourcompany"
-              />
-            </div>
-            <Button onClick={handleSocialSave} disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Saving...
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4 mr-1.5" /> Save Social Links
-                </>
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleUpload} />
+              {settings.logo_url && (
+                <Button variant="outline" size="sm" type="button" disabled={busy}
+                  onClick={handleDeleteLogo} className="text-destructive hover:text-destructive">
+                  <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Remove Logo
+                </Button>
               )}
-            </Button>
-          </Card>
-        </TabsContent>
+            </div>
+          </div>
+        </div>
 
-        <TabsContent value="contact" className="mt-4">
-          <Card className="p-6 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="c-phone" className="text-xs flex items-center gap-1">
-                  <Phone className="w-3 h-3" /> Phone
-                </Label>
-                <Input 
-                  id="c-phone" 
-                  value={settings.phone} 
-                  onChange={(e) => setSettings({ ...settings, phone: e.target.value })} 
-                  placeholder="+91 9876543210"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="c-whatsapp" className="text-xs">WhatsApp</Label>
-                <Input 
-                  id="c-whatsapp" 
-                  value={settings.whatsapp} 
-                  onChange={(e) => setSettings({ ...settings, whatsapp: e.target.value })} 
-                  placeholder="+91 9876543210"
-                />
-              </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {fields.map(({ key, label, type }) => (
+            <div key={key} className="space-y-1.5">
+              <Label htmlFor={key} className="text-xs">{label}</Label>
+              <Input id={key} type={type || 'text'} value={settings[key]}
+                onChange={(e) => set(key, e.target.value)} />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="c-email" className="text-xs flex items-center gap-1">
-                <Mail className="w-3 h-3" /> Email
-              </Label>
-              <Input 
-                id="c-email" 
-                type="email" 
-                value={settings.email} 
-                onChange={(e) => setSettings({ ...settings, email: e.target.value })} 
-                placeholder="info@company.com"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="c-addr" className="text-xs flex items-center gap-1">
-                <MapPin className="w-3 h-3" /> Address
-              </Label>
-              <Textarea 
-                id="c-addr" 
-                value={settings.address} 
-                onChange={(e) => setSettings({ ...settings, address: e.target.value })} 
-                className="resize-none" 
-                rows={3} 
-                placeholder="123 Main Street, City, State, PINCODE"
-              />
-            </div>
-            <Button onClick={handleContactSave} disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Saving...
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4 mr-1.5" /> Save Contact Info
-                </>
-              )}
-            </Button>
-          </Card>
-        </TabsContent>
-      </Tabs>
+          ))}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="address" className="text-xs">Address</Label>
+          <Textarea id="address" rows={3} className="resize-none" value={settings.address}
+            onChange={(e) => set('address', e.target.value)} />
+        </div>
+
+        <Button onClick={handleSave} disabled={busy}>
+          {busy ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Save className="w-4 h-4 mr-1.5" />}
+          Save Changes
+        </Button>
+      </Card>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { Pencil, Trash2, X, Plus, FileText, ExternalLink } from 'lucide-react';
 import './product-form.css';
@@ -122,6 +122,10 @@ const ProductForm = () => {
     const { id } = useParams<{ id: string }>();
     const isEditMode = !!id;
 
+    const [searchParams] = useSearchParams();
+const cloneId = isEditMode ? null : searchParams.get('clone');
+const isCloneMode = !!cloneId;
+
     const [formData, setFormData] = useState<FormData>({
         product_name: '',
         product_code: '',
@@ -180,13 +184,14 @@ const ProductForm = () => {
     }, [variants]);
 
     // Fetch data on load
-    useEffect(() => {
-        fetchCategories();
-        fetchBrands();
-        if (isEditMode) {
-            fetchProductData();
-        }
-    }, [id]);
+   // Fetch data on load
+useEffect(() => {
+    fetchCategories();
+    fetchBrands();
+    if (isEditMode || isCloneMode) {
+        fetchProductData();
+    }
+}, [id, cloneId]);
 
     // Revoke object URLs on unmount to avoid memory leaks
     useEffect(() => {
@@ -269,63 +274,62 @@ const ProductForm = () => {
     };
 
     const fetchSpecificationsByCategoryAndSubCategory = async (categoryId: string, subCategoryId: string) => {
-        try {
-            if (!categoryId || !subCategoryId) {
-                setSelectedSpecifications([]);
-                setSpecTypes([]);
-                setLoadingSpecs(false);
-                setHasSpecifications(false);
-                return;
-            }
+    try {
+        if (!categoryId || !subCategoryId) {
+            setSelectedSpecifications([]);
+            setSpecTypes([]);
+            setLoadingSpecs(false);
+            setHasSpecifications(false);
+            return;
+        }
 
-            setLoadingSpecs(true);
-            const response = await axios.get(
-                `${API_URL}/api/products/specifications/category/${categoryId}/subcategory/${subCategoryId}`
-            );
+        setLoadingSpecs(true);
+        const response = await axios.get(
+            `${API_URL}/api/products/specifications/category/${categoryId}/subcategory/${subCategoryId}`
+        );
 
-            if (response.data.success && response.data.data && response.data.data.product_specifications) {
-                const specs = response.data.data;
-                const productSpecs = specs.product_specifications;
+        if (response.data.success && response.data.data && response.data.data.product_specifications) {
+            const specs = response.data.data;
+            const productSpecs = specs.product_specifications;
 
-                if (productSpecs && productSpecs.length > 0) {
-                    setSelectedSpecifications(productSpecs);
-                    setHasSpecifications(true);
+            if (productSpecs && productSpecs.length > 0) {
+                setSelectedSpecifications(productSpecs);
+                setHasSpecifications(true);
 
-                    if (specs.spec_name) {
-                        setSpecTypes([specs.spec_name]);
-                    } else {
-                        setSpecTypes([]);
-                    }
-
-                    if (!isEditMode || Object.keys(formData.specifications).length === 0) {
-                        const defaultSpecs: ProductSpecifications = {};
-                        productSpecs.forEach((spec: Specification) => {
-                            defaultSpecs[spec.spec_name] = spec.value || '';
-                        });
-                        setFormData(prev => ({
-                            ...prev,
-                            specifications: defaultSpecs
-                        }));
-                    }
+                if (specs.spec_name) {
+                    setSpecTypes([specs.spec_name]);
                 } else {
-                    setSelectedSpecifications([]);
                     setSpecTypes([]);
-                    setHasSpecifications(false);
                 }
+
+                // Edit/Clone keep saved values; Add uses the defaults
+                setFormData(prev => {
+                    const newSpecs: ProductSpecifications = {};
+                    productSpecs.forEach((spec: Specification) => {
+                        const saved = (isEditMode || isCloneMode) ? prev.specifications[spec.spec_name] : undefined;
+                        newSpecs[spec.spec_name] = saved ?? spec.value ?? '';
+                    });
+                    return { ...prev, specifications: newSpecs };
+                });
             } else {
                 setSelectedSpecifications([]);
                 setSpecTypes([]);
                 setHasSpecifications(false);
             }
-        } catch (error) {
-            console.error('Error fetching specifications:', error);
+        } else {
             setSelectedSpecifications([]);
             setSpecTypes([]);
             setHasSpecifications(false);
-        } finally {
-            setLoadingSpecs(false);
         }
-    };
+    } catch (error) {
+        console.error('Error fetching specifications:', error);
+        setSelectedSpecifications([]);
+        setSpecTypes([]);
+        setHasSpecifications(false);
+    } finally {
+        setLoadingSpecs(false);
+    }
+};
 
     const filterBrands = () => {
         let filtered = [...brands];
@@ -338,67 +342,71 @@ const ProductForm = () => {
         setFilteredBrands(filtered);
     };
 
-    const fetchProductData = async () => {
-        try {
-            setLoading(true);
-            const response = await axios.get(`${API_URL}/api/products/products-with-variants/${id}`);
-            const productData = response.data;
+   const fetchProductData = async () => {
+    try {
+        setLoading(true);
+        const response = await axios.get(`${API_URL}/api/products/products-with-variants/${id || cloneId}`);
+        const productData = response.data;
 
-            const specs = productData.specifications || {};
+        const specs = productData.specifications || {};
 
-            setFormData({
-                product_name: productData.product_name || '',
-                product_code: productData.product_code || '',
-                product_description: productData.product_description || '',
-                extra_information: productData.extra_information || '',
-                warranty: productData.warranty || '',
-                product_details_pdf: null,
-                existing_pdf: productData.product_details_pdf || '',
-                category_id: productData.category_id ? String(productData.category_id) : '',
-                sub_category_id: productData.sub_category_id ? String(productData.sub_category_id) : '',
-                product_brand: productData.product_brand || '',
-                product_series: productData.product_series || '',
-                discount: productData.discount || '',
-                specifications: specs
-            });
+        setFormData({
+            product_name: isCloneMode ? `${productData.product_name} (Copy)` : productData.product_name || '',
+           product_code: isCloneMode && productData.product_code
+    ? `${productData.product_code}-COPY`
+    : productData.product_code || '',
+            product_description: productData.product_description || '',
+            extra_information: productData.extra_information || '',
+            warranty: productData.warranty || '',
+            product_details_pdf: null,
+            existing_pdf: productData.product_details_pdf || '',
+            category_id: productData.category_id ? String(productData.category_id) : '',
+            sub_category_id: productData.sub_category_id ? String(productData.sub_category_id) : '',
+            product_brand: productData.product_brand || '',
+            product_series: productData.product_series || '',
+            discount: productData.discount || '',
+            specifications: specs
+        });
 
-            if (productData.category_id && productData.sub_category_id) {
-                await fetchSpecificationsByCategoryAndSubCategory(
-                    String(productData.category_id),
-                    String(productData.sub_category_id)
-                );
-            }
-
-            if (productData.variants && Array.isArray(productData.variants)) {
-                const formattedVariants = productData.variants.map((v: any) => ({
-                    id: v.id,
-                    variant_name: v.variant_name || '',
-                    part_code: v.part_code || '',
-                    description: v.description || '',
-                    spec_type: v.spec_type || '',
-                    color: v.color || '',
-                    size: v.size || '',
-                    min_price: String(v.min_price) || '',
-                    max_price: String(v.max_price) || '',
-                    availability: v.availability || '',
-                    datasheet_url: v.datasheet_url || '',
-                    stock: String(v.stock) || '100',
-                    images: [],
-                    existingImages: parseImageUrls(v.image_url),
-                    _isNew: false,
-                    category_name: productData.category_name,
-                    sub_category_name: productData.subcategory_name,
-                    brand_name: productData.product_brand
-                }));
-                setVariants(formattedVariants);
-            }
-        } catch (error) {
-            console.error('Error fetching product:', error);
-            setError('Failed to load product data');
-        } finally {
-            setLoading(false);
+        if (productData.category_id && productData.sub_category_id) {
+            await fetchSpecificationsByCategoryAndSubCategory(
+                String(productData.category_id),
+                String(productData.sub_category_id)
+            );
         }
-    };
+
+        if (productData.variants && Array.isArray(productData.variants)) {
+            const formattedVariants = productData.variants.map((v: any) => ({
+                id: isCloneMode ? undefined : v.id,
+                variant_name: v.variant_name || '',
+                part_code: isCloneMode && v.part_code
+                ? `${v.part_code}-COPY`
+                : v.part_code || '',
+                description: v.description || '',
+                spec_type: v.spec_type || '',
+                color: v.color || '',
+                size: v.size || '',
+                min_price: String(v.min_price) || '',
+                max_price: String(v.max_price) || '',
+                availability: v.availability || '',
+                datasheet_url: v.datasheet_url || '',
+                stock: String(v.stock) || '100',
+                images: [],
+                existingImages: parseImageUrls(v.image_url),
+                _isNew: isCloneMode,
+                category_name: productData.category_name,
+                sub_category_name: productData.subcategory_name,
+                brand_name: productData.product_brand
+            }));
+            setVariants(formattedVariants);
+        }
+    } catch (error) {
+        console.error('Error fetching product:', error);
+        setError('Failed to load product data');
+    } finally {
+        setLoading(false);
+    }
+};
 
     // ============================================
     // SPECIFICATION HANDLERS
@@ -760,6 +768,12 @@ const ProductForm = () => {
             return;
         }
 
+        if (variants.some(v => !v.part_code.trim())) {
+            setError('Enter a new part code for every variant (use the pencil icon).');
+            errorAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+}
+
         isSubmittingRef.current = true;
 
         setLoading(true);
@@ -883,8 +897,8 @@ const ProductForm = () => {
                     }
                 });
 
-                if (formData.product_details_pdf) {
-                    productFormData.append("product_details_pdf", formData.product_details_pdf);
+               if (!formData.product_details_pdf && formData.existing_pdf) {
+                    productFormData.append("copy_pdf", formData.existing_pdf);
                 }
 
                 const productResponse = await axios.post(
@@ -920,6 +934,11 @@ const ProductForm = () => {
                         });
                     }
 
+                    // ADD HERE
+                    if (!variant.images?.length && variant.existingImages?.length) {
+                        variantData.append('copy_images', JSON.stringify(variant.existingImages));
+                    }
+
                     await axios.post(
                         `${API_URL}/api/products/variants`,
                         variantData,
@@ -945,7 +964,7 @@ const ProductForm = () => {
         }
     };
 
-    if (loading && isEditMode) {
+    if (loading && (isEditMode || isCloneMode)) {
         return (
             <div className="product-form-container">
                 <div className="loading-container">
@@ -958,7 +977,7 @@ const ProductForm = () => {
 
     return (
         <div className="product-form-container">
-            <h2>{isEditMode ? 'Edit Product' : 'Add New Product'}</h2>
+            <h2>{isEditMode ? 'Edit Product' : isCloneMode ? 'Clone Product' : 'Add New Product'}</h2>
 
             {error && <div className="alert alert-error" ref={errorAlertRef}>{error}</div>}
             {success && <div className="alert alert-success">{success}</div>}
@@ -1150,7 +1169,7 @@ const ProductForm = () => {
                                 onChange={handleFileChange}
                                 accept=".pdf"
                             />
-                            {isEditMode && formData.existing_pdf && (
+                           {(isEditMode || isCloneMode) && formData.existing_pdf && (
                                 <div className="file-existing-container">
                                     <FileText className="file-icon" size={16} />
                                     <span className="file-existing">

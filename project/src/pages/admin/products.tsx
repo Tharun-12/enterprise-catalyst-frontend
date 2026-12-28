@@ -1,7 +1,7 @@
 // src/components/admin/AdminProducts.tsx
 import { useState, useEffect, useMemo, ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Plus, Edit, Trash2, ChevronLeft, ChevronRight, Loader2, Eye } from 'lucide-react';
+import { Search, Plus, Edit, Trash2, ChevronLeft, ChevronRight, Loader2, Eye, Copy } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -135,9 +135,9 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
   const fetchProducts = async (): Promise<void> => {
     try {
       setLoading(true);
-      
+
       let url = `${baseurl}/api/products/products-with-variants?page=${page}&limit=${pageSize}`;
-      
+
       if (search) {
         url += `&search=${encodeURIComponent(search)}`;
       }
@@ -147,7 +147,7 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
 
       const response = await fetch(url);
       const data: ProductsResponse | Product[] = await response.json();
-      
+
       if (Array.isArray(data)) {
         setProducts(data);
         setTotalProducts(data.length);
@@ -174,41 +174,41 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
     if (filterValue === 'all') return true;
     const filterId = Number(filterValue);
     if (Number.isNaN(filterId)) return true;
-    
+
     // Primary check: product_category_id
     if (product.product_category_id != null) {
       if (Number(product.product_category_id) === filterId) return true;
     }
-    
+
     // Fallback: any variant's category_id
     if (product.variants && product.variants.length > 0) {
       return product.variants.some(
         (v) => v.category_id != null && Number(v.category_id) === filterId
       );
     }
-    
+
     return false;
   };
 
   const filteredAndSortedProducts = useMemo((): Product[] => {
     let result = [...products];
-    
+
     // Client-side search fallback (in case API didn't filter)
     if (search) {
       const q = search.toLowerCase();
-      result = result.filter((p) => 
-        p.product_name?.toLowerCase().includes(q) || 
-        p.product_code?.toLowerCase().includes(q) || 
+      result = result.filter((p) =>
+        p.product_name?.toLowerCase().includes(q) ||
+        p.product_code?.toLowerCase().includes(q) ||
         p.product_brand?.toLowerCase().includes(q)
       );
     }
-    
+
     // Client-side category fallback (in case API didn't filter)
     // Uses safe comparison — only applies if the API returned unfiltered data
     if (categoryFilter !== 'all') {
       result = result.filter((p) => matchesCategory(p, categoryFilter));
     }
-    
+
     result.sort((a, b) => {
       let cmp = 0;
       if (sortField === 'name') {
@@ -218,7 +218,7 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
       }
       return sortDir === 'asc' ? cmp : -cmp;
     });
-    
+
     return result;
   }, [products, search, categoryFilter, sortField, sortDir]);
 
@@ -227,14 +227,14 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
 
   const handleDelete = async (): Promise<void> => {
     if (!deleteTarget) return;
-    
+
     try {
       const response = await fetch(`${baseurl}/api/products/${deleteTarget.id}`, {
         method: 'DELETE',
       });
-      
+
       const data: DeleteResponse = await response.json();
-      
+
       if (data.success) {
         toast.success(`Product "${deleteTarget.product_name}" deleted`);
         setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
@@ -256,7 +256,7 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
 
     const firstVariant = product.variants[0];
     const imageUrl = firstVariant.image_url;
-    
+
     if (!imageUrl) {
       return '/placeholder-image.jpg';
     }
@@ -276,18 +276,18 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
     if (!imagePath || imagePath === '/placeholder-image.jpg') {
       return '/placeholder-image.jpg';
     }
-    
+
     if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
       return imagePath;
     }
-    
+
     const normalizedPath = imagePath.startsWith('/') ? imagePath : `/${imagePath}`;
     return `${baseurl}${normalizedPath}`;
   };
 
   const getProductDisplayImage = (product: Product): string => {
     const imageKey = `product-${product.id}`;
-    
+
     if (imageErrors[imageKey]) {
       return '/placeholder-image.jpg';
     }
@@ -315,6 +315,11 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
     } else {
       navigate(`/admin/products/view/${productId}`);
     }
+  };
+
+  // Opens the Add Product form pre-filled from this product
+  const handleCloneClick = (productId: number): void => {
+    navigate(`/admin/products/add?clone=${productId}`);
   };
 
   const handlePageSizeChange = (value: string): void => {
@@ -355,14 +360,14 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
         <div className="flex flex-wrap gap-2 flex-1">
           <div className="relative w-full sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input 
-              placeholder="Search products..." 
-              className="pl-9 h-9 focus-visible:ring-orange-400 focus-visible:border-orange-400" 
-              value={search} 
+            <Input
+              placeholder="Search products..."
+              className="pl-9 h-9 focus-visible:ring-orange-400 focus-visible:border-orange-400"
+              value={search}
               onChange={(e: ChangeEvent<HTMLInputElement>) => {
                 setSearch(e.target.value);
                 setPage(1);
-              }} 
+              }}
             />
           </div>
           <Select value={categoryFilter} onValueChange={(value: string) => {
@@ -390,9 +395,9 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
               <SelectItem value="createdAt">Date</SelectItem>
             </SelectContent>
           </Select>
-          <Button 
-            variant="outline" 
-            size="sm" 
+          <Button
+            variant="outline"
+            size="sm"
             className={`h-9 ${brandOutline}`}
             onClick={() => setSortDir(sortDir === 'asc' ? 'desc' : 'asc')}
           >
@@ -433,7 +438,7 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
                   const displayImage = getProductDisplayImage(product);
                   const imageKey = `product-${product.id}`;
                   const hasError = imageErrors[imageKey] || false;
-                  
+
                   return (
                     <tr key={product.id} className="border-b hover:bg-orange-50/50 transition-colors">
                       <td className="p-3 text-sm">
@@ -443,7 +448,7 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-lg bg-orange-50 ring-1 ring-orange-100 flex items-center justify-center overflow-hidden shrink-0">
                             {!hasError ? (
-                              <img 
+                              <img
                                 src={displayImage}
                                 alt={product.product_name}
                                 className="w-full h-full object-cover"
@@ -483,28 +488,37 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
                       </td>
                       <td className="p-3">
                         <div className="flex items-center justify-end gap-1">
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             className={brandIconGhost}
                             onClick={() => handleViewClick(product.id)}
                             title="View Product Details"
                           >
                             <Eye className="w-4 h-4" />
                           </Button>
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             className={brandIconGhost}
                             onClick={() => handleEditClick(product.id)}
                             title="Edit Product"
                           >
                             <Edit className="w-4 h-4" />
                           </Button>
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-red-50" 
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className={brandIconGhost}
+                            onClick={() => handleCloneClick(product.id)}
+                            title="Clone Product"
+                          >
+                            <Copy className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-red-50"
                             onClick={() => setDeleteTarget(product)}
                             title="Delete Product"
                           >
@@ -543,11 +557,11 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className={brandOutline}
-                disabled={page === 1} 
+                disabled={page === 1}
                 onClick={() => setPage(page - 1)}
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -555,11 +569,11 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
               <span className="text-sm">
                 Page <span className="font-semibold text-orange-600">{page}</span> of {totalPages || 1}
               </span>
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className={brandOutline}
-                disabled={page === totalPages || totalPages === 0} 
+                disabled={page === totalPages || totalPages === 0}
                 onClick={() => setPage(page + 1)}
               >
                 <ChevronRight className="w-4 h-4" />
@@ -577,21 +591,21 @@ export function AdminProducts({ onEditProduct, onViewProduct }: AdminProductsPro
           <DialogHeader className="px-6 pt-5 pb-4 bg-gradient-to-r from-pink-50 via-orange-50 to-yellow-50 border-b border-orange-100">
             <DialogTitle className="text-xl font-semibold text-gray-900">Delete Product</DialogTitle>
             <DialogDescription className="text-gray-600">
-              Are you sure you want to delete "<span className="font-semibold text-gray-900">{deleteTarget?.product_name}</span>"? 
+              Are you sure you want to delete "<span className="font-semibold text-gray-900">{deleteTarget?.product_name}</span>"?
               This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <div className="flex gap-3 px-6 py-5">
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               className={`flex-1 ${brandOutline}`}
               onClick={() => setDeleteTarget(null)}
             >
               Cancel
             </Button>
-            <Button 
-              variant="destructive" 
-              className="flex-1 bg-red-600 hover:bg-red-700" 
+            <Button
+              variant="destructive"
+              className="flex-1 bg-red-600 hover:bg-red-700"
               onClick={handleDelete}
             >
               Delete

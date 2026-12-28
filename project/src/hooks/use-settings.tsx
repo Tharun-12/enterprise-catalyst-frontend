@@ -23,8 +23,14 @@ interface Settings {
   updated_at: string;
 }
 
+const emptySettings: Settings = {
+  id: 0, name: '', short_name: '', description: '', gstin: '', working_hours: '',
+  address: '', phone: '', whatsapp: '', email: '', linkedin: '', twitter: '',
+  facebook: '', youtube: '', instagram: '', logo_url: '', created_at: '', updated_at: '',
+};
+
 export function useSettings() {
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settings, setSettings] = useState<Settings>(emptySettings);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +39,11 @@ export function useSettings() {
       try {
         const response = await axios.get(`${baseurl}/api/settings/`);
         if (response.data.success) {
-          setSettings(response.data.data);
+          // Drop null columns so the empty-string defaults apply
+          const clean = Object.fromEntries(
+            Object.entries(response.data.data).filter(([, value]) => value !== null)
+          );
+          setSettings({ ...emptySettings, ...clean });
         }
       } catch (err) {
         setError('Failed to fetch settings');
@@ -48,3 +58,10 @@ export function useSettings() {
 
   return { settings, loading, error };
 }
+
+export const telLink = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
+
+export const whatsappLink = (num: string) => {
+  const digits = num.replace(/\D/g, '');
+  return `https://wa.me/${digits.length === 10 ? '91' + digits : digits}`;
+};
