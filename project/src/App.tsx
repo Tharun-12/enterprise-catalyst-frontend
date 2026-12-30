@@ -41,6 +41,14 @@ import { CustomerForgotPassword } from '@/pages/auth/CustomerForgotPassword';
 import { CustomerVerifyOTP } from '@/pages/auth/CustomerVerifyOTP';
 import { CustomerResetPassword } from '@/pages/auth/CustomerResetPassword';
 
+import { PlaceOrder } from '@/pages/admin/Place-order';
+import { Orders } from '@/pages/admin/orders';
+import { OrderView } from '@/pages/admin/orders-view';
+
+
+
+
+
 
 import { useScrollToTop } from '@/hooks/useScrollTop';
 
@@ -131,6 +139,10 @@ export default function App() {
                 <Route path="quotations/view/:id" element={<QuotationView />} />
                 <Route path="inquiries" element={<AdminInquiries />} />
                 <Route path="settings" element={<AdminSettings />} />
+
+                <Route path="quotations/:id/place-order" element={<PlaceOrder />} />
+                <Route path="orders" element={<Orders />} />            
+                <Route path="orders/:id" element={<OrderView />} />
               </Route>
             </Routes>
         </ScrollToTopWrapper>

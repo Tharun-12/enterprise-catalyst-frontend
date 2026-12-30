@@ -7,11 +7,12 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge'; // Added missing import
+import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import axios from 'axios';
 import { baseurl } from '@/Baseurl/baseurl';
 import { cn } from '@/lib/utils';
+import { useLiveRefresh } from '@/pages/admin/adminLive';
 
 // Logo gradient (pink -> orange -> yellow)
 const brandGradient =
@@ -94,6 +95,16 @@ interface ApiQuotation {
   details: ApiQuotationDetail[];
 }
 
+// One bad row must not break the whole list
+const parseDetails = (value: string | null) => {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+};
+
 export function AdminQuotations() {
   const navigate = useNavigate();
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -128,7 +139,7 @@ export function AdminQuotations() {
         finalPrice: parseFloat(detail.final_price) || 0,
         subtotal: parseFloat(detail.subtotal) || 0,
         variantImage: detail.variant_image || null,
-        variantDetails: detail.variant_details ? JSON.parse(detail.variant_details) : null,
+        variantDetails: parseDetails(detail.variant_details),
       })) || [],
       totalItems: item.total_items || item.details?.length || 0,
       totalAmount: parseFloat(item.total_amount) || 0,
@@ -150,27 +161,33 @@ export function AdminQuotations() {
     return statusMap[apiStatus] || 'Pending';
   };
 
-  const fetchQuotations = async () => {
+  // silent = true: background (live) refresh, no spinner or popups
+  const fetchQuotations = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await axios.get(`${baseurl}/api/quotations`);
 
       if (response.data.success && response.data.data) {
         const transformedData = transformApiData(response.data.data);
         setQuotations(transformedData);
-        toast.success(`Loaded ${transformedData.length} quotations`);
-      } else {
+        if (!silent) toast.success(`Loaded ${transformedData.length} quotations`);
+      } else if (!silent) {
         toast.error('Failed to load quotations');
         setQuotations([]);
       }
     } catch (error) {
       console.error('Error fetching quotations:', error);
-      toast.error('Failed to load quotations');
-      setQuotations([]);
+      if (!silent) {
+        toast.error('Failed to load quotations');
+        setQuotations([]);
+      }
     } finally {
       setLoading(false);
     }
   };
+
+  // Reload when a quotation is created or changed
+  useLiveRefresh(['quotation'], () => fetchQuotations(true));
 
   const filtered = useMemo(() => {
     let result = [...quotations];
@@ -215,8 +232,6 @@ export function AdminQuotations() {
       .slice(0, 2);
   };
 
-  // Removed unused getImageUrl function since it's not used in this component
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -241,7 +256,7 @@ export function AdminQuotations() {
         <div className="flex gap-2">
           <Button
             size="sm"
-            onClick={fetchQuotations}
+            onClick={() => fetchQuotations()}
             disabled={loading}
             className={brandGradient}
           >
@@ -295,7 +310,6 @@ export function AdminQuotations() {
                 <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Customer</th>
                 <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider hidden md:table-cell">Email</th>
                 <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Phone</th>
-                {/* <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Amount</th> */}
                 <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Status</th>
                 <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Date</th>
                 <th className="p-3 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">Actions</th>
@@ -304,16 +318,13 @@ export function AdminQuotations() {
             <tbody>
               {paginatedQuotations.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="p-8 text-center text-muted-foreground">
                     No quotations found
                   </td>
                 </tr>
               ) : (
                 paginatedQuotations.map((quotation, index) => (
-                  <tr
-                    key={quotation.id}
-                    className="border-b hover:bg-orange-50/50 transition-colors"
-                  >
+                  <tr key={quotation.id} className="border-b hover:bg-orange-50/50 transition-colors">
                     <td className="p-3 text-sm">
                       {(page - 1) * pageSize + index + 1}
                     </td>
@@ -336,15 +347,12 @@ export function AdminQuotations() {
                     <td className="p-3 hidden lg:table-cell">
                       <div className="text-sm">{quotation.customerPhone || '—'}</div>
                     </td>
-                    {/* <td className="p-3">
-                      <div className="text-sm font-medium">₹{quotation.grandTotal.toLocaleString()}</div>
-                    </td> */}
                     <td className="p-3">
                       <Badge className={cn(
-                        "text-xs font-medium hover:opacity-90",
-                        quotation.status === 'Pending' && "bg-orange-100 text-orange-700 border border-orange-200",
-                        quotation.status === 'Approved' && "bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500 text-white border-transparent",
-                        quotation.status === 'Rejected' && "bg-red-100 text-red-700 border border-red-200"
+                        'text-xs font-medium hover:opacity-90',
+                        quotation.status === 'Pending' && 'bg-orange-100 text-orange-700 border border-orange-200',
+                        quotation.status === 'Approved' && 'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500 text-white border-transparent',
+                        quotation.status === 'Rejected' && 'bg-red-100 text-red-700 border border-red-200'
                       )}>
                         {quotation.status}
                       </Badge>
@@ -395,11 +403,11 @@ export function AdminQuotations() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className={brandOutline}
-                disabled={page === 1} 
+                disabled={page === 1}
                 onClick={() => setPage(page - 1)}
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -407,11 +415,11 @@ export function AdminQuotations() {
               <span className="text-sm">
                 Page <span className="font-semibold text-orange-600">{page}</span> of {totalPages || 1}
               </span>
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className={brandOutline}
-                disabled={page === totalPages || totalPages === 0} 
+                disabled={page === totalPages || totalPages === 0}
                 onClick={() => setPage(page + 1)}
               >
                 <ChevronRight className="w-4 h-4" />

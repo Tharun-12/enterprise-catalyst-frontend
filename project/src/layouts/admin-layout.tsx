@@ -199,7 +199,8 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import {
   LayoutDashboard, Package, FolderTree, Award, Settings2, Heart,
-  MessageSquare, Settings, Menu, ChevronLeft, Building2, LogOut
+  MessageSquare, Settings, Menu, ChevronLeft, Building2, LogOut,
+  ShoppingCart, FileText,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -211,9 +212,15 @@ import { ADMIN_NAV } from '@/constants';
 import { useSettings } from '@/hooks/use-settings';
 import { baseurl } from '@/Baseurl/baseurl';
 
+// import
+// import { AdminNotificationBell } from '@/pages/admin/adminLive';
+
+// in the header, just after the <div className="hidden md:block w-64">...</div> block
+
+
 const iconMap: Record<string, any> = {
   LayoutDashboard, Package, FolderTree, Award, Settings2, Heart,
-  MessageSquare, Settings,
+  MessageSquare, Settings, ShoppingCart, FileText,
 };
 
 export function AdminLayout() {
@@ -269,7 +276,7 @@ export function AdminLayout() {
       <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-1">
         {ADMIN_NAV.map((item) => {
           const Icon = iconMap[item.icon] || Package;
-          const active = location.pathname === item.path;
+          const active = location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
           return (
             <Link
               key={item.path}
@@ -374,10 +381,12 @@ export function AdminLayout() {
             </Button>
             <div className="hidden sm:block">
               <h1 className="text-lg font-semibold">
-                {ADMIN_NAV.find((n) => n.path === location.pathname)?.label || 'Dashboard'}
+                {ADMIN_NAV.find((n) => location.pathname.startsWith(n.path))?.label || 'Dashboard'}
               </h1>
             </div>
           </div>
+
+          {/* <AdminNotificationBell /> */}
 
           <div className="flex items-center gap-3">
             <div className="hidden md:block w-64">

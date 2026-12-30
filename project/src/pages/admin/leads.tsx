@@ -1,4 +1,4 @@
-// src/components/admin/AdminLeads.tsx (renamed from .jsx)
+// src/components/admin/AdminLeads.tsx
 import { useState, useEffect, useMemo, ChangeEvent } from 'react';
 import { Search, Phone, Mail, Building, Eye } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import axios from 'axios';
 import { baseurl } from '@/Baseurl/baseurl';
+import { useLiveRefresh } from '@/pages/admin/adminLive';
 
 // Logo gradient (pink -> orange -> yellow)
 const brandGradient =
@@ -98,14 +99,15 @@ export function AdminLeads() {
     fetchWishlistData();
   }, []);
 
-  const fetchWishlistData = async (): Promise<void> => {
+  // silent = true: background (live) refresh, no spinner or error popup
+  const fetchWishlistData = async (silent = false): Promise<void> => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await axios.get<ApiResponse>(`${baseurl}/api/wishlist/all-with-users`);
-      
+
       if (response.data.success) {
         setWishlistData(response.data.data);
-        
+
         // Transform data to WishlistLead format
         const transformedLeads: WishlistLead[] = [];
         response.data.data.forEach((group: GroupedWishlistData) => {
@@ -116,8 +118,8 @@ export function AdminLeads() {
               email: group.user.email,
               phone: group.user.mobile,
               company: item.product_brand || 'N/A',
-              city: '', // Remove location
-              productId: item.product_id.toString(), // Add the missing productId
+              city: '',
+              productId: item.product_id.toString(),
               productName: item.product_name,
               assignedTo: 'Unassigned',
               status: 'new' as LeadStatus,
@@ -127,25 +129,33 @@ export function AdminLeads() {
             });
           });
         });
-        
+
+        // Newest first
+        transformedLeads.sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+
         setLeads([...contextLeads, ...transformedLeads]);
       }
     } catch (error) {
       console.error('Error fetching wishlist data:', error);
-      toast.error('Failed to load wishlist data');
+      if (!silent) toast.error('Failed to load wishlist data');
     } finally {
       setLoading(false);
     }
   };
 
+  // Reload when a wishlist or quotation changes
+  useLiveRefresh(['wishlist', 'quotation'], () => fetchWishlistData(true));
+
   const filtered = useMemo((): WishlistLead[] => {
     let result = [...leads];
     if (search) {
       const q = search.toLowerCase();
-      result = result.filter((l) => 
-        l.name.toLowerCase().includes(q) || 
-        l.email.toLowerCase().includes(q) || 
-        l.company.toLowerCase().includes(q) || 
+      result = result.filter((l) =>
+        l.name.toLowerCase().includes(q) ||
+        l.email.toLowerCase().includes(q) ||
+        l.company.toLowerCase().includes(q) ||
         l.productName.toLowerCase().includes(q)
       );
     }
@@ -177,13 +187,13 @@ export function AdminLeads() {
         <div>
           <h2 className="text-lg font-semibold">Wishlist Leads</h2>
           <p className="text-sm text-muted-foreground">
-            Manage customer leads from wishlist submissions 
+            Manage customer leads from wishlist submissions
             {wishlistData.length > 0 && ` (${wishlistData.length} users, ${leads.length} items)`}
           </p>
         </div>
-        <Button 
-          size="sm" 
-          onClick={fetchWishlistData}
+        <Button
+          size="sm"
+          onClick={() => fetchWishlistData()}
           disabled={loading}
           className={brandGradient}
         >
@@ -213,11 +223,11 @@ export function AdminLeads() {
       <div className="flex gap-2">
         <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input 
-            placeholder="Search leads..." 
-            className="pl-9 h-9 focus-visible:ring-orange-400 focus-visible:border-orange-400" 
-            value={search} 
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)} 
+          <Input
+            placeholder="Search leads..."
+            className="pl-9 h-9 focus-visible:ring-orange-400 focus-visible:border-orange-400"
+            value={search}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -256,10 +266,7 @@ export function AdminLeads() {
                 </tr>
               ) : (
                 filtered.map((lead) => (
-                  <tr 
-                    key={lead.id} 
-                    className="border-b hover:bg-orange-50/50 transition-colors"
-                  >
+                  <tr key={lead.id} className="border-b hover:bg-orange-50/50 transition-colors">
                     <td className="p-3">
                       <div className="flex items-center gap-3">
                         <Avatar className="w-9 h-9">
@@ -285,8 +292,8 @@ export function AdminLeads() {
                       {new Date(lead.createdAt).toLocaleDateString('en-IN')}
                     </td>
                     <td className="p-3 text-right">
-                      <Button 
-                        variant="ghost" 
+                      <Button
+                        variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-orange-600 hover:text-white hover:bg-gradient-to-r hover:from-pink-500 hover:via-orange-500 hover:to-yellow-500 transition-all duration-300"
                         onClick={() => handleViewLead(lead)}
@@ -312,11 +319,9 @@ export function AdminLeads() {
 
               <DialogHeader className="px-6 pt-5 pb-4 bg-gradient-to-r from-pink-50 via-orange-50 to-yellow-50 border-b border-orange-100">
                 <DialogTitle>Lead Details</DialogTitle>
-                <DialogDescription>
-                  Customer information and lead management
-                </DialogDescription>
+                <DialogDescription>Customer information and lead management</DialogDescription>
               </DialogHeader>
-              
+
               <div className="px-6 py-6 space-y-5">
                 <div className="flex items-center gap-3">
                   <Avatar className="w-14 h-14 ring-2 ring-orange-200 ring-offset-2">
@@ -369,11 +374,7 @@ export function AdminLeads() {
                   <div className="text-xs text-muted-foreground">
                     Created: {new Date(selectedLead.createdAt).toLocaleString('en-IN')}
                   </div>
-                  <Button
-                    size="sm"
-                    className={brandGradient}
-                    onClick={() => setIsModalOpen(false)}
-                  >
+                  <Button size="sm" className={brandGradient} onClick={() => setIsModalOpen(false)}>
                     Close
                   </Button>
                 </div>

@@ -87,6 +87,7 @@ export const ADMIN_NAV = [
   { label: 'Products', path: '/admin/products', icon: 'Package' },
   { label: 'Wishlist Leads', path: '/admin/leads', icon: 'Heart' },
     { label: 'Quotations', path: '/admin/quotations', icon: 'FileText' }, 
+      { label: 'Orders', path: '/admin/orders', icon: 'ShoppingCart' },
   { label: 'Inquiries', path: '/admin/inquiries', icon: 'MessageSquare' },
   { label: 'Settings', path: '/admin/settings', icon: 'Settings' },
 ];

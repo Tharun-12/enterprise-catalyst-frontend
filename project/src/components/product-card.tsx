@@ -652,8 +652,11 @@
 
 // product-card.tsx
 // product-card.tsx
+
+// product-card.tsx
+// product-card.tsx
 import { Link, useNavigate } from 'react-router-dom';
-import { Heart, Eye, BadgeCheck, FileSpreadsheet, ChevronLeft, ChevronRight } from 'lucide-react';
+import { /* Heart, */ Eye, BadgeCheck, FileSpreadsheet, ChevronLeft, ChevronRight, ShoppingCart } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -874,6 +877,21 @@ export function ProductCard({ product }: ProductCardProps) {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Add to Cart: same flow as the wishlist icon, but it never removes an item
+  const handleAddToCart = async (e: React.MouseEvent) => {
+    if (inWishlist) {
+      e.preventDefault();
+      e.stopPropagation();
+      toast.info('Already added', {
+        duration: 2000,
+        position: 'top-right',
+        style: toastStyle('#3B82F6'),
+      });
+      return;
+    }
+    await handleWishlist(e);
   };
 
   const toggleCompare = async (): Promise<boolean> => {
@@ -1146,6 +1164,7 @@ export function ProductCard({ product }: ProductCardProps) {
         )}
       </div>
 
+      {/* Wishlist heart icon - not needed for now
       <button
         className={cn(
           'absolute top-2 right-2 z-20 h-9 w-9 rounded-full',
@@ -1169,6 +1188,7 @@ export function ProductCard({ product }: ProductCardProps) {
           )} />
         )}
       </button>
+      */}
 
       {/* Image area */}
       <Link to={`/products/${product.slug}`} className="block relative aspect-square overflow-hidden bg-gradient-to-b from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900 rounded-t-2xl">
@@ -1332,6 +1352,28 @@ export function ProductCard({ product }: ProductCardProps) {
               )}
             </Button>
           </div>
+
+          {/* Add to Cart */}
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleAddToCart}
+            disabled={isLoading || loadingWishlist}
+            className={cn(
+              'w-full h-9 text-xs rounded-full text-white',
+              BRAND_GRADIENT,
+              'shadow-lg hover:shadow-xl transition-all duration-200'
+            )}
+          >
+            {isLoading ? (
+              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <>
+                <ShoppingCart className="w-4 h-4 mr-1.5" />
+                <span>Add to Cart</span>
+              </>
+            )}
+          </Button>
 
           <label
             className={cn(

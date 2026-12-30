@@ -171,3 +171,22 @@ export interface ProductVariantExtended extends ProductVariant {
   datasheet_url?: string;
   description?: string;
 }
+
+
+export interface OrderItem {
+  id: number;
+  product_name: string;
+  quantity: number;
+  price: string;
+  subtotal: string;
+}
+export interface Order {
+  id: number;
+  order_no: string;
+  quotation_no: string;
+  customer_name: string;
+  customer_mobile: string;
+  grand_total: string;
+  status: string;
+  items: OrderItem[];
+}

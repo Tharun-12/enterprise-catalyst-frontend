@@ -12,8 +12,8 @@ import { cn } from '@/lib/utils';
 import { baseurl } from '@/Baseurl/baseurl';
 
 // Logo gradient (pink -> orange -> yellow)
-const brandGradient =
-  'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500 text-white shadow-md hover:shadow-lg hover:opacity-95 transition-all duration-300';
+// const brandGradient =
+//   'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500 text-white shadow-md hover:shadow-lg hover:opacity-95 transition-all duration-300';
 
 // Outline-style buttons that pick up the gradient on hover
 const brandOutline =
