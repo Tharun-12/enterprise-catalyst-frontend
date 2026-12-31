@@ -1728,7 +1728,7 @@
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { 
-  Menu, Search, Heart, GitCompare, ChevronDown, Building2, 
+  Menu, Search, ClipboardList, GitCompare, ChevronDown, Building2, 
   User, LogOut, Home, Package, Info, PhoneCall, ShoppingBag, 
   LayoutGrid, Headphones, Truck, Award, Shield, FileText
 } from 'lucide-react';
@@ -1936,28 +1936,62 @@ export function CustomerHeader() {
 
             {/* Actions */}
             <div className="flex items-center gap-1 sm:gap-2">
-              <Link to="/compare">
-                <Button variant="ghost" size="sm" className="relative hover:bg-pink-50 transition-all duration-300">
-                  <GitCompare className="w-5 h-5 text-gray-600" />
-                  {compareList.length > 0 && (
-                    <Badge className="absolute -top-1 -right-1 h-4 min-w-5 px-1 flex items-center justify-center text-[10px] bg-gradient-to-r from-pink-500 via-orange-500 to-blue-600 text-white border-0">
-                      {compareList.length}
-                    </Badge>
-                  )}
-                  <span className="hidden xl:inline ml-1.5 text-gray-600">Compare</span>
-                </Button>
+              <Link
+                  to="/compare"
+                  title="Compare"
+                  aria-label="Compare"
+                  aria-current={isActive('/compare') ? 'page' : undefined}
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={cn(
+                      "relative hover:bg-pink-50 transition-all duration-300",
+                      isActive('/compare') && "bg-pink-50"
+                    )}
+                  >
+                    <GitCompare className={cn("w-5 h-5", isActive('/compare') ? "text-pink-500" : "text-gray-600")} />
+                    {compareList.length > 0 && (
+                      <Badge className="absolute -top-1 -right-1 h-4 min-w-5 px-1 flex items-center justify-center text-[10px] bg-gradient-to-r from-pink-500 via-orange-500 to-blue-600 text-white border-0">
+                        {compareList.length}
+                      </Badge>
+                    )}
+                    <span className={cn("hidden xl:inline ml-1.5", isActive('/compare') ? "text-pink-500 font-bold" : "text-gray-600")}>
+                      Compare
+                    </span>
+                    {isActive('/compare') && (
+                      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-pink-500 rounded-full"></span>
+                    )}
+                  </Button>
               </Link>
 
-              <Link to="/wishlist">
-                <Button variant="ghost" size="sm" className="relative hover:bg-pink-50 transition-all duration-300">
-                  <Heart className="w-5 h-5 text-gray-600" />
-                  {user && wishlist.length > 0 && (
-                    <Badge className="absolute -top-1 -right-1 h-4 min-w-5 px-1 flex items-center justify-center text-[10px] bg-gradient-to-r from-pink-500 via-orange-500 to-blue-600 text-white border-0">
-                      {wishlist.length}
-                    </Badge>
-                  )}
-                  <span className="hidden xl:inline ml-1.5 text-gray-600">Wishlist for Quotation</span>
-                </Button>
+              <Link
+                  to="/wishlist"
+                  title="Bill of materials"
+                  aria-label="Bill of materials"
+                  aria-current={isActive('/wishlist') ? 'page' : undefined}
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={cn(
+                      "relative hover:bg-pink-50 transition-all duration-300",
+                      isActive('/wishlist') && "bg-pink-50"
+                    )}
+                  >
+                    <ClipboardList className={cn("w-5 h-5", isActive('/wishlist') ? "text-pink-500" : "text-gray-600")} />
+                    {user && wishlist.length > 0 && (
+                      <Badge className="absolute -top-1 -right-1 h-4 min-w-5 px-1 flex items-center justify-center text-[10px] bg-gradient-to-r from-pink-500 via-orange-500 to-blue-600 text-white border-0">
+                        {wishlist.length}
+                      </Badge>
+                    )}
+                    <span className={cn("hidden xl:inline ml-1.5", isActive('/wishlist') ? "text-pink-500 font-bold" : "text-gray-600")}>
+                      Bill of materials
+                    </span>
+                    {isActive('/wishlist') && (
+                      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-pink-500 rounded-full"></span>
+                    )}
+                  </Button>
               </Link>
 
               {user ? (

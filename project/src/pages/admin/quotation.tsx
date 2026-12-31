@@ -14,15 +14,22 @@ import { baseurl } from '@/Baseurl/baseurl';
 import { cn } from '@/lib/utils';
 import { useLiveRefresh } from '@/pages/admin/adminLive';
 
-// Logo gradient (pink -> orange -> yellow)
-const brandGradient =
-  'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500 text-white shadow-md hover:shadow-lg hover:opacity-95 transition-all duration-300';
-
 // Outline-style buttons (pagination) that pick up the gradient on hover
 const brandOutline =
   'border-orange-200 text-orange-600 hover:text-white hover:border-transparent hover:bg-gradient-to-r hover:from-pink-500 hover:via-orange-500 hover:to-yellow-500 transition-all duration-300 disabled:opacity-40';
 
-type QuotationStatus = 'Pending' | 'Approved' | 'Rejected';
+type QuotationStatus = 'Pending' | 'Contacted' | 'Partially Ordered' | 'Fully Ordered' | 'Rejected';
+
+const statusColors: Record<QuotationStatus, string> = {
+  'Pending': 'bg-orange-100 text-orange-700 border-orange-200',
+  'Contacted': 'bg-blue-100 text-blue-700 border-blue-200',
+  'Partially Ordered': 'bg-yellow-100 text-yellow-800 border-yellow-200',
+  'Fully Ordered': 'bg-green-100 text-green-700 border-green-200',
+  'Rejected': 'bg-red-100 text-red-700 border-red-200',
+};
+
+// Only these can be picked by hand. The ordered statuses come from Place Order.
+const manualStatuses: QuotationStatus[] = ['Pending', 'Contacted', 'Rejected'];
 
 interface QuotationItem {
   id: number;
@@ -105,6 +112,54 @@ const parseDetails = (value: string | null) => {
   }
 };
 
+const mapStatus = (apiStatus: string): QuotationStatus =>
+  apiStatus in statusColors ? (apiStatus as QuotationStatus) : 'Pending';
+
+const transformApiData = (apiData: ApiQuotation[]): Quotation[] =>
+  apiData.map((item) => ({
+    id: item.id.toString(),
+    quotationNumber: item.quotation_no,
+    customerName: item.customer_name,
+    customerEmail: item.customer_email,
+    customerPhone: item.customer_mobile,
+    status: mapStatus(item.status),
+    items: item.details?.map((detail) => ({
+      id: detail.id,
+      productName: detail.product_name,
+      productCode: detail.product_code,
+      brand: detail.brand || 'N/A',
+      quantity: detail.quantity,
+      price: parseFloat(detail.price) || 0,
+      minPrice: detail.min_price ? parseFloat(detail.min_price) : null,
+      maxPrice: detail.max_price ? parseFloat(detail.max_price) : null,
+      discount: parseFloat(detail.discount) || 0,
+      finalPrice: parseFloat(detail.final_price) || 0,
+      subtotal: parseFloat(detail.subtotal) || 0,
+      variantImage: detail.variant_image || null,
+      variantDetails: parseDetails(detail.variant_details),
+    })) || [],
+    totalItems: item.total_items || item.details?.length || 0,
+    totalAmount: parseFloat(item.total_amount) || 0,
+    totalDiscount: parseFloat(item.total_discount) || 0,
+    grandTotal: parseFloat(item.grand_total) || 0,
+    createdAt: item.created_at,
+    updatedAt: item.updated_at,
+    validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    notes: item.remarks || '',
+  }));
+
+const getInitials = (name: string) => {
+  if (!name) return '?';
+  return name
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+};
+
+const th = 'p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider';
+
 export function AdminQuotations() {
   const navigate = useNavigate();
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -114,71 +169,23 @@ export function AdminQuotations() {
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
-  useEffect(() => {
-    fetchQuotations();
-  }, []);
-
-  const transformApiData = (apiData: ApiQuotation[]): Quotation[] => {
-    return apiData.map((item) => ({
-      id: item.id.toString(),
-      quotationNumber: item.quotation_no,
-      customerName: item.customer_name,
-      customerEmail: item.customer_email,
-      customerPhone: item.customer_mobile,
-      status: mapStatus(item.status),
-      items: item.details?.map((detail) => ({
-        id: detail.id,
-        productName: detail.product_name,
-        productCode: detail.product_code,
-        brand: detail.brand || 'N/A',
-        quantity: detail.quantity,
-        price: parseFloat(detail.price) || 0,
-        minPrice: detail.min_price ? parseFloat(detail.min_price) : null,
-        maxPrice: detail.max_price ? parseFloat(detail.max_price) : null,
-        discount: parseFloat(detail.discount) || 0,
-        finalPrice: parseFloat(detail.final_price) || 0,
-        subtotal: parseFloat(detail.subtotal) || 0,
-        variantImage: detail.variant_image || null,
-        variantDetails: parseDetails(detail.variant_details),
-      })) || [],
-      totalItems: item.total_items || item.details?.length || 0,
-      totalAmount: parseFloat(item.total_amount) || 0,
-      totalDiscount: parseFloat(item.total_discount) || 0,
-      grandTotal: parseFloat(item.grand_total) || 0,
-      createdAt: item.created_at,
-      updatedAt: item.updated_at,
-      validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      notes: item.remarks || '',
-    }));
-  };
-
-  const mapStatus = (apiStatus: string): QuotationStatus => {
-    const statusMap: Record<string, QuotationStatus> = {
-      'Pending': 'Pending',
-      'Approved': 'Approved',
-      'Rejected': 'Rejected',
-    };
-    return statusMap[apiStatus] || 'Pending';
-  };
-
   // silent = true: background (live) refresh, no spinner or popups
+   // silent = true: background (live) refresh, no spinner or popups
   const fetchQuotations = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
       const response = await axios.get(`${baseurl}/api/quotations`);
 
       if (response.data.success && response.data.data) {
-        const transformedData = transformApiData(response.data.data);
-        setQuotations(transformedData);
-        if (!silent) toast.success(`Loaded ${transformedData.length} quotations`);
+        setQuotations(transformApiData(response.data.data));
       } else if (!silent) {
-        toast.error('Failed to load quotations');
+        toast.error('Failed to load quotations', { id: 'quotations-load' });
         setQuotations([]);
       }
     } catch (error) {
       console.error('Error fetching quotations:', error);
       if (!silent) {
-        toast.error('Failed to load quotations');
+        toast.error('Failed to load quotations', { id: 'quotations-load' });
         setQuotations([]);
       }
     } finally {
@@ -186,50 +193,50 @@ export function AdminQuotations() {
     }
   };
 
+  useEffect(() => {
+    fetchQuotations();
+  }, []);
+
   // Reload when a quotation is created or changed
   useLiveRefresh(['quotation'], () => fetchQuotations(true));
+
+  const handleStatusChange = async (id: string, status: QuotationStatus) => {
+    try {
+      await axios.put(`${baseurl}/api/quotations/${id}/status`, { status });
+      setQuotations((prev) => prev.map((q) => (q.id === id ? { ...q, status } : q)));
+      toast.success(`Status changed to ${status}`);
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Could not update the status');
+      fetchQuotations(true);
+    }
+  };
 
   const filtered = useMemo(() => {
     let result = [...quotations];
     if (search) {
       const q = search.toLowerCase();
       result = result.filter((item) =>
-        item.customerName.toLowerCase().includes(q) ||
-        item.customerEmail.toLowerCase().includes(q) ||
-        item.customerPhone.includes(q) ||
-        item.quotationNumber.toLowerCase().includes(q)
+        [item.customerName, item.customerEmail, item.customerPhone, item.quotationNumber]
+          .some((v) => String(v ?? '').toLowerCase().includes(q))
       );
     }
     if (statusFilter !== 'all') {
-      result = result.filter((item) => item.status.toLowerCase() === statusFilter.toLowerCase());
+      result = result.filter((item) => item.status === statusFilter);
     }
     return result;
   }, [quotations, search, statusFilter]);
 
-  const paginatedQuotations = filtered.slice(
-    (page - 1) * pageSize,
-    page * pageSize
-  );
-
   const totalPages = Math.ceil(filtered.length / pageSize);
-
-  const handleViewQuotation = (quotation: Quotation) => {
-    navigate(`/admin/quotations/view/${quotation.id}`);
-  };
+  // Stay on a real page if a status change removes the last row from a filtered page
+  const currentPage = Math.min(page, totalPages || 1);
+  const paginatedQuotations = filtered.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
 
   const handlePageSizeChange = (value: string): void => {
     setPageSize(Number(value));
     setPage(1);
-  };
-
-  const getInitials = (name: string) => {
-    if (!name) return '?';
-    return name
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
   };
 
   if (loading) {
@@ -245,24 +252,12 @@ export function AdminQuotations() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Quotations</h2>
-          <p className="text-sm text-muted-foreground">
-            Manage customer quotations and pricing
-            {quotations.length > 0 && ` (${quotations.length} quotations)`}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            onClick={() => fetchQuotations()}
-            disabled={loading}
-            className={brandGradient}
-          >
-            Refresh
-          </Button>
-        </div>
+      <div>
+        <h2 className="text-lg font-semibold">Quotations</h2>
+        <p className="text-sm text-muted-foreground">
+          Manage customer quotations and pricing
+          {quotations.length > 0 && ` (${quotations.length} quotations)`}
+        </p>
       </div>
 
       {/* Toolbar */}
@@ -284,14 +279,14 @@ export function AdminQuotations() {
             setStatusFilter(value);
             setPage(1);
           }}>
-            <SelectTrigger className="w-[140px] h-9 focus:ring-orange-400">
+            <SelectTrigger className="w-[170px] h-9 focus:ring-orange-400">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="approved">Approved</SelectItem>
-              <SelectItem value="rejected">Rejected</SelectItem>
+              {(Object.keys(statusColors) as QuotationStatus[]).map((s) => (
+                <SelectItem key={s} value={s}>{s}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -306,13 +301,13 @@ export function AdminQuotations() {
           <table className="w-full">
             <thead className="bg-gradient-to-r from-pink-50 via-orange-50 to-yellow-50 border-b border-orange-100">
               <tr>
-                <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">#</th>
-                <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Customer</th>
-                <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider hidden md:table-cell">Email</th>
-                <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Phone</th>
-                <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Status</th>
-                <th className="p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider hidden lg:table-cell">Date</th>
-                <th className="p-3 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">Actions</th>
+                <th className={th}>#</th>
+                <th className={th}>Customer</th>
+                <th className={`${th} hidden md:table-cell`}>Email</th>
+                <th className={`${th} hidden lg:table-cell`}>Phone</th>
+                <th className={th}>Status</th>
+                <th className={`${th} hidden lg:table-cell`}>Date</th>
+                <th className={`${th} !text-right`}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -326,7 +321,7 @@ export function AdminQuotations() {
                 paginatedQuotations.map((quotation, index) => (
                   <tr key={quotation.id} className="border-b hover:bg-orange-50/50 transition-colors">
                     <td className="p-3 text-sm">
-                      {(page - 1) * pageSize + index + 1}
+                      {(currentPage - 1) * pageSize + index + 1}
                     </td>
                     <td className="p-3">
                       <div className="flex items-center gap-3">
@@ -348,14 +343,28 @@ export function AdminQuotations() {
                       <div className="text-sm">{quotation.customerPhone || '—'}</div>
                     </td>
                     <td className="p-3">
-                      <Badge className={cn(
-                        'text-xs font-medium hover:opacity-90',
-                        quotation.status === 'Pending' && 'bg-orange-100 text-orange-700 border border-orange-200',
-                        quotation.status === 'Approved' && 'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500 text-white border-transparent',
-                        quotation.status === 'Rejected' && 'bg-red-100 text-red-700 border border-red-200'
-                      )}>
-                        {quotation.status}
-                      </Badge>
+                      {manualStatuses.includes(quotation.status) ? (
+                        <Select
+                          value={quotation.status}
+                          onValueChange={(value) => handleStatusChange(quotation.id, value as QuotationStatus)}
+                        >
+                          <SelectTrigger
+                            aria-label={`Status for ${quotation.customerName}`}
+                            className={cn('w-[140px] h-8 text-xs font-medium focus:ring-orange-400', statusColors[quotation.status])}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {manualStatuses.map((s) => (
+                              <SelectItem key={s} value={s}>{s}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Badge className={cn('text-xs font-medium border whitespace-nowrap hover:opacity-90', statusColors[quotation.status])}>
+                          {quotation.status}
+                        </Badge>
+                      )}
                     </td>
                     <td className="p-3 hidden lg:table-cell text-sm text-muted-foreground">
                       {new Date(quotation.createdAt).toLocaleDateString('en-IN')}
@@ -366,7 +375,7 @@ export function AdminQuotations() {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-orange-600 hover:text-white hover:bg-gradient-to-r hover:from-pink-500 hover:via-orange-500 hover:to-yellow-500 transition-all duration-300"
-                          onClick={() => handleViewQuotation(quotation)}
+                          onClick={() => navigate(`/admin/quotations/view/${quotation.id}`)}
                           title="View Details"
                         >
                           <Eye className="h-4 w-4" />
@@ -385,7 +394,7 @@ export function AdminQuotations() {
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-orange-100">
             <div className="flex items-center gap-4">
               <div className="text-sm text-muted-foreground">
-                Showing {((page - 1) * pageSize) + 1} - {Math.min(page * pageSize, filtered.length)} of {filtered.length} quotations
+                Showing {(currentPage - 1) * pageSize + 1} - {Math.min(currentPage * pageSize, filtered.length)} of {filtered.length} quotations
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">Show</span>
@@ -407,20 +416,20 @@ export function AdminQuotations() {
                 variant="outline"
                 size="sm"
                 className={brandOutline}
-                disabled={page === 1}
-                onClick={() => setPage(page - 1)}
+                disabled={currentPage === 1}
+                onClick={() => setPage(currentPage - 1)}
               >
                 <ChevronLeft className="w-4 h-4" />
               </Button>
               <span className="text-sm">
-                Page <span className="font-semibold text-orange-600">{page}</span> of {totalPages || 1}
+                Page <span className="font-semibold text-orange-600">{currentPage}</span> of {totalPages || 1}
               </span>
               <Button
                 variant="outline"
                 size="sm"
                 className={brandOutline}
-                disabled={page === totalPages || totalPages === 0}
-                onClick={() => setPage(page + 1)}
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
               >
                 <ChevronRight className="w-4 h-4" />
               </Button>

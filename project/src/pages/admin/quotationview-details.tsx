@@ -14,10 +14,11 @@ import { cn } from '@/lib/utils';
 
 const statusStyles: Record<string, string> = {
   Pending: 'bg-yellow-100 text-yellow-700 border-yellow-200',
+  Contacted: 'bg-blue-100 text-blue-700 border-blue-200',
   Approved: 'bg-green-100 text-green-700 border-green-200',
   Rejected: 'bg-red-100 text-red-700 border-red-200',
-  'Partially ordered': 'bg-orange-100 text-orange-700 border-orange-200',
-  Order: 'bg-blue-100 text-blue-700 border-blue-200',
+  'Partially Ordered': 'bg-orange-100 text-orange-700 border-orange-200',
+  'Fully Ordered': 'bg-green-100 text-green-700 border-green-200',
 };
 
 /* ---------------------------- Helper functions ---------------------------- */
@@ -139,10 +140,10 @@ export function QuotationView() {
   const hasOrdered = items.some(i => (ordered[i.id] || 0) > 0);
 
   // The badge follows what was actually ordered
-  const status: string =
-    quotation.status === 'Rejected' ? 'Rejected'
-      : hasOrdered ? (hasRemaining ? 'Partially ordered' : 'Order')
-      : quotation.status === 'Approved' ? 'Approved' : 'Pending';
+ const status: string =
+  quotation.status === 'Rejected' ? 'Rejected'
+    : hasOrdered ? (hasRemaining ? 'Partially Ordered' : 'Fully Ordered')
+    : ['Approved', 'Contacted'].includes(quotation.status) ? quotation.status : 'Pending';
   const canOrder = status !== 'Rejected' && hasRemaining;
 
   const initials = String(quotation.customer_name || '?')

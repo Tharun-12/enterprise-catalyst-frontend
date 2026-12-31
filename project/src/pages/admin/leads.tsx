@@ -1,4 +1,4 @@
-// src/components/admin/AdminLeads.tsx
+// src/pages/admin/leads.tsx
 import { useState, useEffect, useMemo, ChangeEvent } from 'react';
 import { Search, Phone, Mail, Building, Eye } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -32,14 +31,6 @@ const statusColors: Record<LeadStatus, string> = {
   contacted: 'bg-orange-100 text-orange-700 border border-orange-200',
   qualified: 'bg-yellow-100 text-yellow-800 border border-yellow-200',
   closed: 'bg-gray-100 text-gray-700 border border-gray-200',
-};
-
-// Solid dot colors for the stat cards
-const statusDots: Record<LeadStatus, string> = {
-  new: 'bg-pink-500',
-  contacted: 'bg-orange-500',
-  qualified: 'bg-yellow-500',
-  closed: 'bg-gray-400',
 };
 
 interface WishlistWithUser {
@@ -88,7 +79,6 @@ export function AdminLeads() {
   const { leads: contextLeads } = useApp();
   const [leads, setLeads] = useState<WishlistLead[]>([]);
   const [search, setSearch] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedLead, setSelectedLead] = useState<WishlistLead | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [wishlistData, setWishlistData] = useState<GroupedWishlistData[]>([]);
@@ -159,11 +149,8 @@ export function AdminLeads() {
         l.productName.toLowerCase().includes(q)
       );
     }
-    if (statusFilter !== 'all') {
-      result = result.filter((l) => l.status === statusFilter);
-    }
     return result;
-  }, [leads, search, statusFilter]);
+  }, [leads, search]);
 
   const handleViewLead = (lead: WishlistLead): void => {
     setSelectedLead(lead);
@@ -191,32 +178,14 @@ export function AdminLeads() {
             {wishlistData.length > 0 && ` (${wishlistData.length} users, ${leads.length} items)`}
           </p>
         </div>
-        <Button
+        {/* <Button
           size="sm"
           onClick={() => fetchWishlistData()}
           disabled={loading}
           className={brandGradient}
         >
           Refresh
-        </Button>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {(['new', 'contacted', 'qualified', 'closed'] as LeadStatus[]).map((status) => {
-          const count = leads.filter((l) => l.status === status).length;
-          return (
-            <Card key={status} className="p-4 border-orange-100 hover:border-orange-300 transition-colors">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-2xl font-bold">{count}</div>
-                  <div className="text-xs text-muted-foreground capitalize">{status}</div>
-                </div>
-                <div className={cn('w-3 h-3 rounded-full', statusDots[status])} />
-              </div>
-            </Card>
-          );
-        })}
+        </Button> */}
       </div>
 
       {/* Toolbar */}
@@ -230,18 +199,6 @@ export function AdminLeads() {
             onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           />
         </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[140px] h-9 focus:ring-orange-400">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="new">New</SelectItem>
-            <SelectItem value="contacted">Contacted</SelectItem>
-            <SelectItem value="qualified">Qualified</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
-          </SelectContent>
-        </Select>
       </div>
 
       {/* Table */}

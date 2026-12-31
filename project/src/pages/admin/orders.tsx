@@ -9,15 +9,28 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { baseurl } from '@/Baseurl/baseurl';
-
-// Same brand styles as AdminQuotations
-const brandGradient =
-  'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500 text-white shadow-md hover:shadow-lg hover:opacity-95 transition-all duration-300';
+import { cn } from '@/lib/utils';
+import { useLiveRefresh } from '@/pages/admin/adminLive';
 
 const brandOutline =
   'border-orange-200 text-orange-600 hover:text-white hover:border-transparent hover:bg-gradient-to-r hover:from-pink-500 hover:via-orange-500 hover:to-yellow-500 transition-all duration-300 disabled:opacity-40';
 
 const th = 'p-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider';
+
+type OrderStatus = 'Partial Order' | 'Complete Order';
+
+const statusColors: Record<OrderStatus, string> = {
+  'Partial Order': 'bg-yellow-100 text-yellow-800 border-yellow-200',
+  'Complete Order': 'bg-green-100 text-green-700 border-green-200',
+};
+
+// "Partially Ordered" -> "Partial Order", "Fully Ordered" -> "Complete Order"
+const mapStatus = (status: unknown): OrderStatus | null => {
+  const value = String(status ?? '').toLowerCase();
+  if (value.includes('partial')) return 'Partial Order';
+  if (value.includes('full') || value.includes('complete')) return 'Complete Order';
+  return null;
+};
 
 const getInitials = (name: string) =>
   name ? name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : '?';
@@ -32,15 +45,31 @@ export function Orders() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  const fetchOrders = async () => {
+  // silent = true: background (live) refresh, no spinner
+  const fetchOrders = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError('');
-      const { data } = await axios.get(`${baseurl}/api/orders`);
-      setOrders(data.orders || []);
+
+      const [ordersRes, quotationsRes] = await Promise.all([
+        axios.get(`${baseurl}/api/orders`),
+        // If this fails, the orders still load
+        axios.get(`${baseurl}/api/quotations`).catch(() => null),
+      ]);
+
+      const quotationStatus = new Map<string, string>(
+        (quotationsRes?.data?.data || []).map((q: any) => [q.quotation_no, q.status])
+      );
+
+      setOrders(
+        (ordersRes.data.orders || []).map((o: any) => ({
+          ...o,
+          displayStatus: mapStatus(quotationStatus.get(o.quotation_no)) ?? mapStatus(o.status),
+        }))
+      );
     } catch (err) {
       console.error('Error fetching orders:', err);
-      setError('Could not load orders. Check that the server is running, then refresh.');
+      if (!silent) setError('Could not load orders. Check that the server is running, then refresh.');
     } finally {
       setLoading(false);
     }
@@ -50,23 +79,21 @@ export function Orders() {
     fetchOrders();
   }, []);
 
-  // Status options come from the data
-  const statuses = useMemo(
-    () => Array.from(new Set(orders.map(o => String(o.status ?? '')).filter(Boolean))),
-    [orders]
-  );
+  // Reload when a quotation is changed
+  useLiveRefresh(['quotation'], () => fetchOrders(true));
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
     return orders.filter(o =>
-      (statusFilter === 'all' || o.status === statusFilter) &&
+      (statusFilter === 'all' || o.displayStatus === statusFilter) &&
       [o.order_no, o.quotation_no, o.customer_name, o.customer_mobile]
         .some(v => String(v ?? '').toLowerCase().includes(term))
     );
   }, [orders, search, statusFilter]);
 
   const totalPages = Math.ceil(filtered.length / pageSize);
-  const shown = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const currentPage = Math.min(page, totalPages || 1);
+  const shown = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   if (loading) {
     return (
@@ -81,17 +108,12 @@ export function Orders() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Orders</h2>
-          <p className="text-sm text-muted-foreground">
-            Manage customer orders
-            {orders.length > 0 && ` (${orders.length} orders)`}
-          </p>
-        </div>
-        <Button size="sm" onClick={fetchOrders} className={brandGradient}>
-          Refresh
-        </Button>
+      <div>
+        <h2 className="text-lg font-semibold">Orders</h2>
+        <p className="text-sm text-muted-foreground">
+          Manage customer orders
+          {orders.length > 0 && ` (${orders.length} orders)`}
+        </p>
       </div>
 
       {/* Toolbar */}
@@ -107,12 +129,14 @@ export function Orders() {
             />
           </div>
           <Select value={statusFilter} onValueChange={v => { setStatusFilter(v); setPage(1); }}>
-            <SelectTrigger className="w-[140px] h-9 focus:ring-orange-400">
+            <SelectTrigger className="w-[170px] h-9 focus:ring-orange-400">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
-              {statuses.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+              {(Object.keys(statusColors) as OrderStatus[]).map(s => (
+                <SelectItem key={s} value={s}>{s}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -148,7 +172,7 @@ export function Orders() {
               ) : (
                 shown.map((o, index) => (
                   <tr key={o.id} className="border-b hover:bg-orange-50/50 transition-colors">
-                    <td className="p-3 text-sm">{(page - 1) * pageSize + index + 1}</td>
+                    <td className="p-3 text-sm">{(currentPage - 1) * pageSize + index + 1}</td>
                     <td className="p-3 text-sm font-medium">{o.order_no}</td>
                     <td className="p-3 text-sm hidden md:table-cell">{o.quotation_no}</td>
                     <td className="p-3">
@@ -169,9 +193,13 @@ export function Orders() {
                       ₹{Number(o.grand_total).toLocaleString('en-IN')}
                     </td>
                     <td className="p-3">
-                      <Badge className="text-xs font-medium hover:opacity-90 bg-orange-100 text-orange-700 border border-orange-200">
-                        {o.status}
-                      </Badge>
+                      {o.displayStatus ? (
+                        <Badge className={cn('text-xs font-medium border whitespace-nowrap hover:opacity-90', statusColors[o.displayStatus as OrderStatus])}>
+                          {o.displayStatus}
+                        </Badge>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="p-3 text-sm text-muted-foreground hidden lg:table-cell">
                       {new Date(o.created_at).toLocaleDateString('en-IN')}
@@ -199,7 +227,7 @@ export function Orders() {
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-orange-100">
             <div className="flex items-center gap-4">
               <div className="text-sm text-muted-foreground">
-                Showing {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, filtered.length)} of {filtered.length} orders
+                Showing {(currentPage - 1) * pageSize + 1} - {Math.min(currentPage * pageSize, filtered.length)} of {filtered.length} orders
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">Show</span>
@@ -218,14 +246,14 @@ export function Orders() {
             </div>
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" className={brandOutline}
-                disabled={page === 1} onClick={() => setPage(page - 1)}>
+                disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>
                 <ChevronLeft className="w-4 h-4" />
               </Button>
               <span className="text-sm">
-                Page <span className="font-semibold text-orange-600">{page}</span> of {totalPages || 1}
+                Page <span className="font-semibold text-orange-600">{currentPage}</span> of {totalPages || 1}
               </span>
               <Button variant="outline" size="sm" className={brandOutline}
-                disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+                disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>
                 <ChevronRight className="w-4 h-4" />
               </Button>
             </div>

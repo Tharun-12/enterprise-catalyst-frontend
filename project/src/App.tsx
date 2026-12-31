@@ -41,7 +41,7 @@ import { CustomerForgotPassword } from '@/pages/auth/CustomerForgotPassword';
 import { CustomerVerifyOTP } from '@/pages/auth/CustomerVerifyOTP';
 import { CustomerResetPassword } from '@/pages/auth/CustomerResetPassword';
 
-import { PlaceOrder } from '@/pages/admin/Place-order';
+import { PlaceOrder } from '@/pages/admin/place-order';
 import { Orders } from '@/pages/admin/orders';
 import { OrderView } from '@/pages/admin/orders-view';
 
