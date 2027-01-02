@@ -5,7 +5,7 @@ import { ChevronRight, ZoomIn, Package, ArrowLeft, BadgeCheck, Truck, Wrench, Fi
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ProductCard } from '@/components/product-card';
-import { ProductSelector, ProductSheet } from './product-excel-sections';
+import { ProductSelector, ProductSheet, VariantList } from './product-excel-sections';
 import { EmptyState } from '@/components/shared';
 import { useApp } from '@/hooks/use-app';
 import { toast } from 'sonner';
@@ -315,7 +315,10 @@ export function ProductDetailsPage() {
         </div>
       </div>
 
-            <ProductSheet key={raw.id} product={raw} products={data.products} selected={selected} />
+      <ProductSheet key={raw.id} product={raw} products={data.products} selected={selected} />
+
+      <VariantList variants={variants} selectedId={selected?.id} onSelect={selectVariant}
+        category={product.categoryName} brandName={product.brandName} productName={product.name} />
 
       {related.length > 0 && (
         <div>

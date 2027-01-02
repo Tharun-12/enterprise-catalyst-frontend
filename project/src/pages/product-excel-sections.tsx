@@ -31,47 +31,44 @@ export function ProductSelector({ variants, selected, onSelect, price, category,
   const rows = variants.map(v => ({ ...v, brand: v.brand || brandName }));
   const current = rows.find(v => v.id === selected.id) || rows[0];
 
-  // Pick the variant with the clicked value that keeps most of the other choices
+  // Each level only offers what exists for the choices before it: Specs > Color > Brand > Size
+  const LEVELS: Key[] = ['spec_type', 'color', 'brand', 'size'];
+  const valueOf = (v: any, key: Key) => text(v[key]) || 'Other';
+  const same = (a: any, b: any, key: Key) => norm(key, valueOf(a, key)) === norm(key, valueOf(b, key));
+  const within = (level: number) => rows.filter(v => LEVELS.slice(0, level).every(k => same(v, current, k)));
+
+  const optionsFor = (key: Key) => {
+    const list = unique(within(LEVELS.indexOf(key)).map(v => valueOf(v, key)));
+    const unit = list.filter((x, i) => list.findIndex(y => norm(key, y) === norm(key, x)) === i);
+    return key === 'size' ? unit.sort((a, b) => parseFloat(a) - parseFloat(b)) : unit;
+  };
+
+  // Keep as many of the later choices as possible
   const choose = (key: Key, value: string) => {
-    const weights: Record<Key, number> = { spec_type: 8, brand: 4, color: 2, size: 1 };
+    const level = LEVELS.indexOf(key);
     const score = (v: any) =>
-      (Object.keys(weights) as Key[]).reduce(
-        (sum, k) => sum + (norm(k, v[k]) === norm(k, current[k]) ? weights[k] : 0), 0);
-    const matches = rows.filter(v => norm(key, v[key]) === norm(key, value));
+      LEVELS.slice(level + 1).reduce((sum, k, i) => sum + (same(v, current, k) ? 4 >> i : 0), 0);
+    const matches = within(level).filter(v => norm(key, valueOf(v, key)) === norm(key, value));
     matches.sort((a, b) => score(b) - score(a));
     if (matches[0]) onSelect(matches[0].id);
   };
 
-  // Only the values saved on this product's variants
-  const group = (title: string, key: Key) => {
-    const options: string[] = rows
-      .map(v => String(v[key] || '').trim())
-      .filter((x, i, all) => x && all.findIndex(y => norm(key, y) === norm(key, x)) === i);
-    if (!options.length) return null;
-
+  const column = (title: string, key: Key, wide = false) => {
+    const options = optionsFor(key);
     return (
-      <div className="grid sm:grid-cols-[110px_1fr] gap-2 sm:items-center">
-        <span className="text-sm font-semibold">{title}</span>
-        <div className="flex flex-wrap gap-2">
+      <div className={cn('min-w-0', wide && 'sm:col-span-3 border-t')}>
+        <p className="bg-muted/50 border-b px-3 py-2 text-sm font-semibold text-center">{title}</p>
+        <div className={cn('p-2 gap-2', wide ? 'flex flex-wrap' : 'flex flex-col')}>
           {options.map(option => {
-            const active = norm(key, current[key]) === norm(key, option);
+            const active = norm(key, valueOf(current, key)) === norm(key, option);
             return (
-              <label
-                key={option}
-                className={cn(
-                  'flex items-center gap-2 h-9 border rounded-full px-4 text-sm cursor-pointer transition-colors',
-                  'focus-within:ring-2 focus-within:ring-primary/40',
-                  active ? 'border-primary bg-primary/10 text-primary font-semibold' : 'hover:border-primary/50'
-                )}
-              >
-                <input
-                  type="checkbox"
-                  className={key === 'size' ? 'accent-primary' : 'sr-only'}
-                  checked={active}
-                  onChange={() => choose(key, option)}
-                />
+              <label key={option} className={cn(
+                'flex items-center gap-2 border rounded-md px-3 py-1.5 text-sm cursor-pointer',
+                active ? 'border-primary bg-primary/10 text-primary font-semibold' : 'hover:border-primary/50')}>
+                <input type="checkbox" className="accent-primary" checked={active}
+                  onChange={() => choose(key, option)} />
                 {key === 'color' && (
-                  <span className="w-3.5 h-3.5 rounded-full border"
+                  <span className="w-3.5 h-3.5 shrink-0 rounded-full border"
                     style={{ backgroundColor: DOTS[option.toLowerCase()] || '#CCCCCC' }} />
                 )}
                 {option}
@@ -116,10 +113,12 @@ export function ProductSelector({ variants, selected, onSelect, price, category,
         ))}
       </dl>
 
-      {group('Specs', 'spec_type')}
-      {group('Color', 'color')}
-      {group('Brand', 'brand')}
-      {group('Size', 'size')}
+      <div className="grid sm:grid-cols-[1fr_1fr_1.4fr] border rounded-xl overflow-hidden sm:divide-x">
+        {column('Select Specs', 'spec_type')}
+        {column('Select Color', 'color')}
+        {column('Select Brand', 'brand')}
+        {column('Select Size', 'size', true)}
+      </div>
 
       <label className="grid sm:grid-cols-[110px_1fr] gap-2 sm:items-center text-sm font-semibold">
         Part Code
@@ -133,6 +132,67 @@ export function ProductSelector({ variants, selected, onSelect, price, category,
           ))}
         </select>
       </label>
+    </div>
+  );
+}
+
+// ================= VariantList =================
+const COLOR_ORDER = ['black', 'red', 'blue', 'yellow', 'white'];
+const colorRank = (c: unknown) => {
+  const i = COLOR_ORDER.indexOf(text(c).toLowerCase());
+  return i < 0 ? COLOR_ORDER.length : i;
+};
+
+export function VariantList({ variants, selectedId, onSelect, category, brandName, productName }: {
+  variants: any[]; selectedId?: number; onSelect: (id: number) => void;
+  category: string; brandName: string; productName: string;
+}) {
+  if (!variants.length) return null;
+
+  const sorted = [...variants].sort((a, b) =>
+    text(a.spec_type).localeCompare(text(b.spec_type))
+    || colorRank(a.color) - colorRank(b.color)
+    || (parseFloat(a.size) || 0) - (parseFloat(b.size) || 0));
+
+  const heads = ['SPECS', productName, 'Size', 'Brand', 'Data Sheet', 'Part Code',
+    'Category', 'Description', 'Availability', 'Price'];
+  const cell = 'border border-gray-400 px-2 py-1.5';
+
+  return (
+    <div className="mb-12">
+      <h2 className="text-xl font-bold mb-4">All Variants ({variants.length})</h2>
+      <div className="overflow-auto max-h-[32rem] border border-gray-400">
+        <table className="w-full min-w-[1200px] text-sm border-collapse bg-white text-black">
+          <thead className="sticky top-0 bg-gray-100">
+            <tr>{heads.map(h => <th key={h} className={cn(cell, 'text-left')}>{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {sorted.map(v => (
+              <tr key={v.id} onClick={() => { onSelect(v.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                className={cn('cursor-pointer', v.id === selectedId ? 'bg-pink-100' : 'hover:bg-gray-50')}>
+                <td className={cell}>{v.spec_type || '-'}</td>
+                <td className={cell}>{v.color || '-'}</td>
+                <td className={cn(cell, 'whitespace-nowrap')}>{v.size || '-'}</td>
+                <td className={cell}>{v.brand || brandName}</td>
+                <td className={cell}>
+                  {v.datasheet_url ? (
+                    <a href={v.datasheet_url} target="_blank" rel="noopener noreferrer"
+                      onClick={e => e.stopPropagation()}
+                      className="block max-w-[220px] truncate text-blue-700 underline">
+                      {v.datasheet_url}
+                    </a>
+                  ) : '-'}
+                </td>
+                <td className={cn(cell, 'whitespace-nowrap')}>{v.part_code || '-'}</td>
+                <td className={cell}>{v.category || category}</td>
+                <td className={cell}>{v.description || '-'}</td>
+                <td className={cell}>{v.availability || '-'}</td>
+                <td className={cn(cell, 'whitespace-nowrap')}>{money(v) || '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -257,7 +317,7 @@ export function ProductSheet({ product, products, selected }: Props) {
     specs: variantSpecs(p, v),
     name: [text(v.brand || p.product_brand), text(v.part_code) || text(p.product_name)].join(' '),
   })));
-  const [ids, _setIds] = useState<number[]>(() => models.slice(0, MAX_COLUMNS).map(m => m.id));
+  const [ids] = useState<number[]>(() => models.slice(0, MAX_COLUMNS).map(m => m.id));
   const chosen = models.filter(m => ids.includes(m.id));
 
   const field = (label: string, get: (m: any) => ReactNode): [string, ReactNode[]] => [label, chosen.map(get)];
@@ -301,24 +361,11 @@ export function ProductSheet({ product, products, selected }: Props) {
 
       {models.length > 1 && (
         <Section title="Add to compare">
-          {/* <select
-            className="h-9 w-full sm:max-w-sm border rounded-md bg-background px-2 text-sm mb-4"
-            value=""
-            disabled={chosen.length >= MAX_COLUMNS}
-            onChange={e => setIds([...ids, Number(e.target.value)])}
-          >
-            <option value="">
-              {chosen.length >= MAX_COLUMNS ? `Remove one to add another (max ${MAX_COLUMNS})` : '+ Add a model'}
-            </option>
-            {models.filter(m => !ids.includes(m.id)).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select> */}
           {chosen.length > 0 && (
             <Table
               head={['Particulars', ...chosen.map(m => (
                 <span key={m.id}>
                   {m.name}
-                  {/* <button type="button" onClick={() => setIds(ids.filter(id => id !== m.id))}
-                    className="block text-xs font-normal text-muted-foreground hover:text-red-600">Remove</button> */}
                 </span>
               ))]}
               rows={modelRows}
