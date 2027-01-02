@@ -1233,7 +1233,6 @@
 // }
 
 
-
 import { Link, useNavigate } from 'react-router-dom';
 import { Heart, ArrowRight, Trash2, Loader2, FileText, Eye, BadgeCheck, Minus, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -1273,6 +1272,8 @@ interface ApiVariant {
 
 interface ApiProduct {
   id: number;
+  wishlist_id: number;
+  selected_variant_id: number | null;
   product_name: string;
   product_code: string;
   product_brand: string;
@@ -1292,7 +1293,11 @@ interface ApiProduct {
 }
 
 interface DisplayProduct {
-  id: string;
+  rowId: string; // unique per wishlist row (product + variant)
+  id: string; // product id
+  variantId: number | null;
+  variant: ApiVariant | null;
+  variantLabel: string;
   name: string;
   slug: string;
   brandName: string;
@@ -1352,8 +1357,8 @@ export function WishlistPage() {
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [isGeneratingQuotation, setIsGeneratingQuotation] = useState(false);
-  const [selectedProducts, setSelectedProducts] = useState<Set<string>>(new Set());
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [selectedProducts, setSelectedProducts] = useState<Set<string>>(new Set()); // holds rowIds
+  const [quantities, setQuantities] = useState<Record<string, number>>({}); // keyed by rowId
   const [_isCompareLoading, _setIsCompareLoading] = useState<Record<string, boolean>>({});
   const [_isQuotationLoading, _setIsQuotationLoading] = useState<Record<string, boolean>>({});
 
@@ -1409,7 +1414,8 @@ export function WishlistPage() {
         
         const finalGallery = galleryImages.length > 0 ? galleryImages : [image];
         
-        const totalStock = p.variants?.reduce((sum, v) => sum + v.stock, 0) || 0;
+        // Stock of this variant only
+        const totalStock = selectedVariant?.stock || 0;
         
         let minPrice = 0;
         let maxPrice = 0;
@@ -1429,10 +1435,15 @@ export function WishlistPage() {
         let fallbackPrice = minPrice > 0 ? minPrice : 0;
         
         return {
+          rowId: String(p.wishlist_id),
           id: String(p.id),
+          variantId: p.selected_variant_id ?? null,
+          variant: selectedVariant || null,
+          variantLabel: [selectedVariant?.part_code?.trim(), selectedVariant?.color, selectedVariant?.size]
+            .filter(Boolean).join(' · '),
           name: p.product_name,
           slug: p.product_name.toLowerCase().replace(/\s+/g, '-'),
-          brandName: p.product_brand || 'Unknown',
+          brandName: selectedVariant?.brand || p.product_brand || 'Unknown',
           categoryName: p.category_name || 'Uncategorized',
           shortDescription: p.product_description?.substring(0, 100) || '',
           description: p.product_description || '',
@@ -1448,7 +1459,7 @@ export function WishlistPage() {
           isNew: false,
           createdAt: p.created_at,
           variants: p.variants || [],
-          sku: p.product_code,
+          sku: selectedVariant?.part_code?.trim() || p.product_code,
           discountPercentage: parseFloat(p.discount) || 0,
           stock: totalStock,
         };
@@ -1456,20 +1467,23 @@ export function WishlistPage() {
   }, [wishlistProducts]);
 
   useEffect(() => {
-    const initialQuantities: Record<string, number> = {};
-    displayProducts.forEach(p => {
-      initialQuantities[p.id] = 1;
+    // Keep quantities already chosen when the list reloads
+    setQuantities(prev => {
+      const next: Record<string, number> = {};
+      displayProducts.forEach(p => {
+        next[p.rowId] = prev[p.rowId] || 1;
+      });
+      return next;
     });
-    setQuantities(initialQuantities);
   }, [displayProducts]);
 
-  const handleQuantityChange = (productId: string, newQuantity: number) => {
-    const product = displayProducts.find(p => p.id === productId);
+  const handleQuantityChange = (rowId: string, newQuantity: number) => {
+    const product = displayProducts.find(p => p.rowId === rowId);
     if (!product) return;
     
     const maxStock = product.stock || 10;
     if (newQuantity >= 1 && newQuantity <= maxStock) {
-      setQuantities(prev => ({ ...prev, [productId]: newQuantity }));
+      setQuantities(prev => ({ ...prev, [rowId]: newQuantity }));
     } else if (newQuantity > maxStock) {
       toast.warning(`Only ${maxStock} items available in stock`, {
         duration: 2000,
@@ -1489,13 +1503,13 @@ export function WishlistPage() {
     }
   };
 
-  const toggleProductSelection = (productId: string) => {
+  const toggleProductSelection = (rowId: string) => {
     setSelectedProducts(prev => {
       const newSet = new Set(prev);
-      if (newSet.has(productId)) {
-        newSet.delete(productId);
+      if (newSet.has(rowId)) {
+        newSet.delete(rowId);
       } else {
-        newSet.add(productId);
+        newSet.add(rowId);
       }
       return newSet;
     });
@@ -1505,23 +1519,24 @@ export function WishlistPage() {
     if (selectedProducts.size === displayProducts.length) {
       setSelectedProducts(new Set());
     } else {
-      setSelectedProducts(new Set(displayProducts.map(p => p.id)));
+      setSelectedProducts(new Set(displayProducts.map(p => p.rowId)));
     }
   };
 
-  const handleRemove = useCallback(async (productId: string): Promise<void> => {
+  const handleRemove = useCallback(async (product: DisplayProduct): Promise<void> => {
     if (removingId) return;
     
-    setRemovingId(productId);
+    setRemovingId(product.rowId);
     try {
-      await removeFromWishlist(productId, userId || undefined);
+      // Removes this variant only
+      await removeFromWishlist(product.id, userId || undefined, product.variantId);
       
       if (userId) {
         await fetchWishlist(userId);
       }
       setSelectedProducts(prev => {
         const newSet = new Set(prev);
-        newSet.delete(productId);
+        newSet.delete(product.rowId);
         return newSet;
       });
     } catch (error) {
@@ -1635,10 +1650,13 @@ export function WishlistPage() {
 
     try {
       const selectedProductsData = displayProducts
-        .filter(p => selectedProducts.has(p.id))
+        .filter(p => selectedProducts.has(p.rowId))
         .map(p => ({
           product_id: parseInt(p.id),
-          quantity: quantities[p.id] || 1,
+          variant_id: p.variantId,
+          variant_details: p.variant ? JSON.stringify([p.variant]) : null,
+          variant_image: p.variant?.image_url ? p.image : null,
+          quantity: quantities[p.rowId] || 1,
           product_name: p.name,
           product_code: p.sku,
           product_brand: p.brandName,
@@ -1840,9 +1858,9 @@ if (displayProducts.length === 0) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
         {displayProducts.map((product: DisplayProduct) => {
-          const isSelected = selectedProducts.has(product.id);
+          const isSelected = selectedProducts.has(product.rowId);
           const maxStock = product.stock || 10;
-          const quantity = quantities[product.id] || 1;
+          const quantity = quantities[product.rowId] || 1;
           const discount = hasDiscount(product);
           const displayPrice = getDisplayPrice(product);
           const priceRange = isPriceRange(product);
@@ -1850,7 +1868,7 @@ if (displayProducts.length === 0) {
           return (
             /* Gradient Border Wrapper */
             <div
-              key={product.id}
+              key={product.rowId}
               className={cn(
                 'rounded-2xl p-[2px] transition-all duration-300 h-full',
                 isSelected
@@ -1870,7 +1888,7 @@ if (displayProducts.length === 0) {
                   <input
                     type="checkbox"
                     checked={isSelected}
-                    onChange={() => toggleProductSelection(product.id)}
+                    onChange={() => toggleProductSelection(product.rowId)}
                     className="peer sr-only"
                     onClick={(e) => e.stopPropagation()}
                   />
@@ -1906,17 +1924,17 @@ if (displayProducts.length === 0) {
                   'absolute top-2 right-2 z-20 w-8 h-8 rounded-full transition-all duration-200',
                   'bg-white/80 hover:bg-white shadow-md backdrop-blur-sm',
                   'border-red-500 text-red-500 hover:bg-red-50 hover:text-red-600',
-                  removingId === product.id && 'opacity-50 cursor-not-allowed'
+                  removingId === product.rowId && 'opacity-50 cursor-not-allowed'
                 )}
                 onClick={(e: React.MouseEvent) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  handleRemove(product.id);
+                  handleRemove(product);
                 }}
-                disabled={removingId === product.id}
+                disabled={removingId === product.rowId}
                 title="Remove from wishlist"
               >
-                {removingId === product.id ? (
+                {removingId === product.rowId ? (
                   <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <Heart className="w-4 h-4 fill-red-500" />
@@ -1964,6 +1982,11 @@ if (displayProducts.length === 0) {
                   </h3>
                 </Link>
 
+                {/* Which variant this card is */}
+                {product.variantLabel && (
+                  <p className="text-xs font-medium text-gray-700 dark:text-gray-300">{product.variantLabel}</p>
+                )}
+
                 {/* Price */}
                 <div className="mb-2 mt-1">
                   <span className="text-lg font-bold text-primary">
@@ -1995,7 +2018,7 @@ if (displayProducts.length === 0) {
                       )}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleQuantityChange(product.id, quantity - 1);
+                        handleQuantityChange(product.rowId, quantity - 1);
                       }}
                       disabled={quantity <= 1}
                     >
@@ -2016,7 +2039,7 @@ if (displayProducts.length === 0) {
                       )}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleQuantityChange(product.id, quantity + 1);
+                        handleQuantityChange(product.rowId, quantity + 1);
                       }}
                       disabled={quantity >= maxStock}
                     >

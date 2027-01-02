@@ -651,755 +651,190 @@
 // product-card.tsx - Updated with compare subcategory fix
 
 // product-card.tsx
-// product-card.tsx
-
-// product-card.tsx
-// product-card.tsx
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { /* Heart, */ Eye, BadgeCheck, FileSpreadsheet, ChevronLeft, ChevronRight, ShoppingCart } from 'lucide-react';
+import { BadgeCheck, FileSpreadsheet, ChevronLeft, ChevronRight, ShoppingCart } from 'lucide-react';
+import { toast } from 'sonner';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useApp } from '@/hooks/use-app';
-import type { Product } from '@/types';
+import { useVariantWishlist } from '@/hooks/use-variants-wishlist';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
-import { useState, useMemo } from 'react';
 import { baseurl } from '@/Baseurl/baseurl';
+import type { Product } from '@/types';
 
-interface ProductCardProps {
-  product: Product;
-}
-
-interface VariantWithDetails {
-  id: number;
-  color_name?: string;
-  color?: string;
-  color_hex?: string;
-  price?: string | number;
-  min_price?: string | number;
-  max_price?: string | number;
-  stock: number;
-  image_url?: string | string[];
-  variant_name?: string;
-  part_code?: string;
-  spec_type?: string;
-  size?: string;
-  availability?: string;
-  datasheet_url?: string;
-  description?: string;
-  [key: string]: any;
-}
-
-interface VariantColor {
-  color: string;
-  variantId: number;
-}
-
-// ─────────────────────────────────────────────────────────────
-// Image helpers
-// Handles all of these shapes:
-//   "/uploads/a.jpg"                      (plain path)
-//   "[\"/uploads/a.jpg\",\"/uploads/b.jpg\"]"  (JSON string array, e.g. OPPO id 36)
-//   ["/uploads/a.jpg", "/uploads/b.jpg"]  (real array)
-//   "https://..." / "data:..."            (absolute)
-// ─────────────────────────────────────────────────────────────
-const PLACEHOLDER_IMG = '/placeholder.png'; // put any image in /public
-
-const toAbsoluteUrl = (value: string): string => {
-  const v = value.trim();
-  if (!v) return '';
-  if (/^(https?:)?\/\//i.test(v) || v.startsWith('data:')) return v;
-  const base = String(baseurl).replace(/\/+$/, '');
-  return `${base}${v.startsWith('/') ? v : `/${v}`}`;
+const GRADIENT = 'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500';
+const DOTS: Record<string, string> = {
+  black: '#000000', white: '#FFFFFF', blue: '#2563EB', red: '#DC2626', yellow: '#EAB308', green: '#16A34A',
 };
 
-const parseImages = (raw: unknown): string[] => {
-  if (!raw) return [];
-
-  let value: unknown = raw;
-
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.startsWith('[') || trimmed.startsWith('"')) {
-      try {
-        value = JSON.parse(trimmed);
-      } catch {
-        value = trimmed;
-      }
-    } else {
-      value = trimmed;
-    }
+const parseImages = (raw: any): string[] => {
+  let value = raw;
+  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+    try { value = JSON.parse(raw); } catch { value = raw; }
   }
-
-  const list = Array.isArray(value) ? value : [value];
-
-  return list
-    .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
-    .map(toAbsoluteUrl)
-    .filter(Boolean);
+  return (Array.isArray(value) ? value : [value])
+    .filter((v: any) => typeof v === 'string' && v.trim())
+    .map((v: string) => /^(https?:|data:)/i.test(v) ? v : `${String(baseurl).replace(/\/+$/, '')}/${v.replace(/^\/+/, '')}`);
 };
 
-const toastStyle = (background: string) => ({
-  background,
-  color: 'white',
-  border: 'none',
-  padding: '12px 24px',
-  borderRadius: '8px',
-  fontSize: '14px',
-  fontWeight: '500',
-  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
-  marginTop: '70px',
-});
-
-export function ProductCard({ product }: ProductCardProps) {
-  const {
-    compareList,
-    addToWishlist,
-    removeFromWishlist,
-    addToCompare,
-    removeFromCompare,
-    isInWishlist,
-    isInCompare,
-    loadingWishlist,
-    isLoggedIn
-  } = useApp();
-
+export function ProductCard({ product }: { product: Product }) {
+  const { addToCompare, removeFromCompare, isInCompare, isLoggedIn } = useApp();
+  const { isSaved, toggle, busy } = useVariantWishlist();
   const navigate = useNavigate();
-  const [isLoading, setIsLoading] = useState(false);
-  const [localWishlistState, setLocalWishlistState] = useState<boolean | null>(null);
-  const [isCompareLoading, setIsCompareLoading] = useState(false);
-  const [isQuotationLoading, setIsQuotationLoading] = useState(false);
-  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
+  const [variantId, setVariantId] = useState<number | null>(null);
   const [imageIndex, setImageIndex] = useState(0);
+  const [quoting, setQuoting] = useState(false);
 
-  const BRAND_GRADIENT = 'bg-gradient-to-r from-pink-500 via-orange-500 to-yellow-500';
-  const BRAND_GRADIENT_HOVER =
-    'hover:bg-gradient-to-r hover:from-pink-500 hover:via-orange-500 hover:to-yellow-500';
-
-  const quantity = 1;
-
-  const inWishlist = localWishlistState !== null ? localWishlistState : isInWishlist(product.id);
+  const variants = (product.variants || []) as any[];
+  const selected = variants.find(v => v.id === variantId) || variants[0];
+  const own = parseImages(selected?.image_url);
+  const images = own.length ? own : parseImages(product.gallery);
+  const index = Math.min(imageIndex, Math.max(images.length - 1, 0));
+  const saved = isSaved(product.id, selected?.id);
   const inCompare = isInCompare(product.id);
-  const compareFull = compareList.length >= 4;
 
-  const getUserId = (): number | undefined => {
-    const session = localStorage.getItem('userSession');
-    if (session) {
-      try {
-        return JSON.parse(session).userId;
-      } catch {
-        return undefined;
-      }
-    }
-    return undefined;
+  const min = Number(selected?.min_price) || Number(product.minPrice) || 0;
+  const max = Number(selected?.max_price) || Number(product.maxPrice) || 0;
+  const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+  const price = min && max ? (min === max ? inr(min) : `${inr(min)} - ${inr(max)}`)
+    : product.price ? inr(product.price) : 'Price on request';
+
+  const user = () => {
+    try { return JSON.parse(localStorage.getItem('userSession') || 'null'); } catch { return null; }
   };
 
-  const getUserDetails = () => {
-    const session = localStorage.getItem('userSession');
-    if (session) {
-      try {
-        const user = JSON.parse(session);
-        return {
-          id: user.userId,
-          name: user.name || '',
-          email: user.email || '',
-          mobile: user.mobile || ''
-        };
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  };
-
-  const variants = (product.variants || []) as VariantWithDetails[];
-  const selectedVariant = variants.find(v => v.id === selectedVariantId) || variants[0] || null;
-
-  // All images for the selected variant, falling back to product gallery
-  const images = useMemo<string[]>(() => {
-    const fromVariant = parseImages(selectedVariant?.image_url);
-    if (fromVariant.length > 0) return fromVariant;
-    return parseImages((product as any).gallery);
-  }, [selectedVariant, product]);
-
-  const safeIndex = images.length > 0 ? Math.min(imageIndex, images.length - 1) : 0;
-  const displayImage = images[safeIndex] || PLACEHOLDER_IMG;
-  const hasMultipleImages = images.length > 1;
-
-  const showPrevImage = (e: React.MouseEvent) => {
+  const move = (step: number) => (e: React.MouseEvent) => {
     e.preventDefault();
-    e.stopPropagation();
-    setImageIndex((safeIndex - 1 + images.length) % images.length);
+    setImageIndex((index + step + images.length) % images.length);
   };
 
-  const showNextImage = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setImageIndex((safeIndex + 1) % images.length);
+  const addToCart = () => {
+    if (saved) toast.info('Already added');
+    else toggle(product.id, selected?.id);
   };
 
-  const handleWishlist = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (isLoading || loadingWishlist) return;
-    if (!isLoggedIn) {
-      toast.error('Please login to sync wishlist', {
-        duration: 3000,
-        position: 'top-right',
-        style: toastStyle('#EF4444'),
-        action: {
-          label: 'Login',
-          onClick: () => (window.location.href = '/login')
-        }
-      });
+  const toggleCompare = async () => {
+    const userId = user()?.userId;
+    if (inCompare) await removeFromCompare(product.id, userId);
+    else await addToCompare(product.id, userId, selected?.id, (product as any).subcategoryName || product.categoryName);
+  };
+
+  const requestQuote = async () => {
+    const u = user();
+    if (!isLoggedIn || !u?.userId) {
+      toast.error('Please login to request a quotation');
       setTimeout(() => (window.location.href = '/login'), 1500);
       return;
     }
-    setIsLoading(true);
+    setQuoting(true);
     try {
-      const variantId = selectedVariant?.id;
-      if (inWishlist) {
-        await removeFromWishlist(product.id);
-        setLocalWishlistState(false);
-      } else {
-        await addToWishlist(product.id, undefined, variantId);
-        setLocalWishlistState(true);
-      }
-    } catch (error) {
-      console.error('Error toggling wishlist:', error);
-      setLocalWishlistState(null);
-      toast.error('Failed to update wishlist', {
-        duration: 2000,
-        position: 'top-right',
-        style: toastStyle('#EF4444'),
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Add to Cart: same flow as the wishlist icon, but it never removes an item
-  const handleAddToCart = async (e: React.MouseEvent) => {
-    if (inWishlist) {
-      e.preventDefault();
-      e.stopPropagation();
-      toast.info('Already added', {
-        duration: 2000,
-        position: 'top-right',
-        style: toastStyle('#3B82F6'),
-      });
-      return;
-    }
-    await handleWishlist(e);
-  };
-
-  const toggleCompare = async (): Promise<boolean> => {
-    if (isCompareLoading) return false;
-    if (!inCompare && compareFull) {
-      toast.warning('You can compare up to 4 products', {
-        duration: 3000,
-        position: 'top-right',
-        style: toastStyle('#F59E0B'),
-      });
-      return false;
-    }
-    setIsCompareLoading(true);
-    const uid = getUserId();
-    try {
-      if (inCompare) {
-        await removeFromCompare(product.id, uid);
-      } else {
-        const variantId = selectedVariant?.id;
-        const subCategoryName = (product as any).subcategoryName || product.categoryName || undefined;
-        await addToCompare(product.id, uid, variantId, subCategoryName);
-      }
-      return true;
-    } catch (error) {
-      console.error('Error toggling compare:', error);
-      toast.error('Failed to update compare list');
-      return false;
-    } finally {
-      setIsCompareLoading(false);
-    }
-  };
-
-  const handleCompareCheckbox = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    e.stopPropagation();
-    await toggleCompare();
-  };
-
-  const handleQuotationRequest = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    if (!isLoggedIn) {
-      toast.error('Please login to request a quotation', {
-        duration: 800,
-        position: 'top-right',
-        style: toastStyle('#EF4444'),
-        action: {
-          label: 'Login',
-          onClick: () => (window.location.href = '/login')
-        }
-      });
-      setTimeout(() => (window.location.href = '/login'), 1500);
-      return;
-    }
-
-    const userId = getUserId();
-    if (!userId) {
-      toast.error('Please login to request a quotation', {
-        duration: 3000,
-        position: 'top-right',
-        style: toastStyle('#EF4444'),
-      });
-      return;
-    }
-
-    setIsQuotationLoading(true);
-
-    try {
-      const user = getUserDetails();
-
-      let actualPrice = product.price;
-      let minPrice = product.minPrice;
-      let maxPrice = product.maxPrice;
-
-      if (selectedVariant) {
-        const selectedMin = Number(selectedVariant.min_price);
-        const selectedMax = Number(selectedVariant.max_price);
-        const selectedPrice = Number(selectedVariant.price);
-
-        if (Number.isFinite(selectedMax) && selectedMax > 0) {
-          actualPrice = selectedMax;
-        } else if (Number.isFinite(selectedMin) && selectedMin > 0) {
-          actualPrice = selectedMin;
-        } else if (Number.isFinite(selectedPrice) && selectedPrice > 0) {
-          actualPrice = selectedPrice;
-        }
-
-        minPrice = Number.isFinite(selectedMin) ? selectedMin : minPrice;
-        maxPrice = Number.isFinite(selectedMax) ? selectedMax : maxPrice;
-      }
-
-      let variantImage: string | null = null;
-      let variantDetails: string | null = null;
-
-      if (selectedVariant) {
-        // First image of the selected variant (clean URL, not the raw JSON string)
-        variantImage = parseImages(selectedVariant.image_url)[0] || null;
-        variantDetails = JSON.stringify(
-          variants.map((v: VariantWithDetails) => {
-            const imgs = parseImages(v.image_url);
-            return {
-              id: v.id,
-              variant_name: v.variant_name || v.color_name || 'Default',
-              part_code: v.part_code || '',
-              spec_type: v.spec_type || '',
-              color: v.color || v.color_name || '',
-              size: v.size || '',
-              price: v.price,
-              image_url: imgs[0] || null,
-              images: imgs,
-              stock: v.stock
-            };
-          })
-        );
-      }
-
-      const actualDiscount = product.discountPercentage || 0;
-      const payload = {
-        user_id: userId,
-        product_id: parseInt(product.id),
-        product_name: product.name,
-        product_code: product.sku,
-        product_brand: product.brandName,
-        price: actualPrice,
-        min_price: minPrice,
-        max_price: maxPrice,
-        discount: actualDiscount,
-        quantity: quantity,
-        remarks: `Quotation requested for ${product.name} (Qty: ${quantity})`,
-        customer_name: user?.name || '',
-        customer_mobile: user?.mobile || '',
-        customer_email: user?.email || '',
-        variant_image: variantImage,
-        variant_details: variantDetails
-      };
-
       const response = await fetch(`${baseurl}/api/quotations/single`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          user_id: u.userId,
+          product_id: Number(product.id),
+          product_name: product.name,
+          product_code: selected?.part_code?.trim() || product.sku,
+          product_brand: selected?.brand || product.brandName,
+          price: max || min || product.price,
+          min_price: min,
+          max_price: max,
+          discount: product.discountPercentage || 0,
+          quantity: 1,
+          remarks: `Quotation requested for ${product.name} (Qty: 1)`,
+          customer_name: u.name || '',
+          customer_mobile: u.mobile || '',
+          customer_email: u.email || '',
+          variant_image: own[0] || null,
+          variant_details: selected ? JSON.stringify([selected]) : null,
+        }),
       });
-
-      const data = await response.json();
-      if (data.success) {
-        toast.success(`Quotation requested for ${quantity} item(s)!`, {
-          duration: 3000,
-          position: 'top-right',
-          style: toastStyle('#10B981'),
-        });
-        navigate('/my-quotations');
-      } else {
-        toast.error(data.message || 'Failed to submit quotation request', {
-          duration: 3000,
-          position: 'top-right',
-          style: toastStyle('#EF4444'),
-        });
-      }
-    } catch (error) {
-      console.error('Error submitting quotation:', error);
-      toast.error('Failed to submit quotation request. Please try again.', {
-        duration: 3000,
-        position: 'top-right',
-        style: toastStyle('#EF4444'),
-      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.message);
+      toast.success('Quotation requested');
+      navigate('/my-quotations');
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to submit quotation request');
     } finally {
-      setIsQuotationLoading(false);
+      setQuoting(false);
     }
   };
 
-  const formatPrice = (price: number): string => {
-    if (isNaN(price) || !isFinite(price)) return '₹0';
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(price);
-  };
-
-  const getColorHex = (colorName: string): string => {
-    const colorMap: Record<string, string> = {
-      black: '#000000',
-      white: '#FFFFFF',
-      blue: '#2563EB',
-      red: '#DC2626',
-      green: '#16A34A',
-      yellow: '#EAB308',
-      purple: '#9333EA',
-      pink: '#EC4899',
-      orange: '#EA580C',
-      gray: '#6B7280',
-      brown: '#92400E',
-      gold: '#D4AF37',
-      silver: '#C0C0C0'
-    };
-    return colorMap[colorName.toLowerCase()] || '#CCCCCC';
-  };
-
-  const variantColors = useMemo((): VariantColor[] => {
-    if (!variants || variants.length === 0) return [];
-
-    const colorMap = new Map<string, VariantColor>();
-
-    variants.forEach((variant: VariantWithDetails) => {
-      const color = variant.color || variant.color_name || 'Default';
-      if (!colorMap.has(color)) {
-        colorMap.set(color, { color, variantId: variant.id });
-      }
-    });
-
-    return Array.from(colorMap.values());
-  }, [variants]);
-
-  const getDisplayPrice = (): string => {
-    if (selectedVariant) {
-      const minPrice = Number(selectedVariant.min_price);
-      const maxPrice = Number(selectedVariant.max_price);
-      const price = Number(selectedVariant.price);
-
-      if (Number.isFinite(minPrice) && Number.isFinite(maxPrice) && minPrice > 0 && maxPrice > 0) {
-        if (minPrice === maxPrice) return formatPrice(minPrice);
-        return `${formatPrice(minPrice)} - ${formatPrice(maxPrice)}`;
-      }
-
-      if (Number.isFinite(price) && price > 0) return formatPrice(price);
-    }
-
-    if (product.minPrice !== undefined && product.maxPrice !== undefined) {
-      const min = Number(product.minPrice);
-      const max = Number(product.maxPrice);
-      if (Number.isFinite(min) && Number.isFinite(max) && min > 0 && max > 0) {
-        if (min === max) return formatPrice(min);
-        return `${formatPrice(min)} - ${formatPrice(max)}`;
-      }
-    }
-
-    if (product.price && Number.isFinite(product.price) && product.price > 0) {
-      return formatPrice(product.price);
-    }
-
-    return 'Price on request';
-  };
-
-  const hasDiscount = (product.discountPercentage ?? 0) > 0;
-  const hasMultipleVariants = variantColors.length > 1;
-
-  const handleVariantSelect = (variantId: number) => {
-    setSelectedVariantId(variantId);
-    setImageIndex(0); // new variant → start from its first image
-  };
+  const arrow = 'absolute top-1/2 -translate-y-1/2 h-7 w-7 rounded-full bg-white shadow flex items-center justify-center';
 
   return (
-    <Card className="group relative overflow-hidden border border-gray-200 dark:border-gray-800 hover:shadow-2xl transition-all duration-300 hover:-translate-y-2 flex flex-col bg-white dark:bg-gray-900 rounded-2xl">
-      {/* Badges */}
-      <div className="absolute top-3 left-3 z-10 flex flex-col gap-1.5">
-        {product.isPopular && (
-          <Badge className="bg-gradient-to-r from-orange-500 to-orange-600 text-white text-[10px] font-semibold shadow-lg rounded-full px-3 py-1">
-            POPULAR
-          </Badge>
-        )}
-        {product.isNew && (
-          <Badge className="bg-gradient-to-r from-blue-500 to-blue-600 text-white text-[10px] font-semibold shadow-lg rounded-full px-3 py-1">
-            NEW
-          </Badge>
-        )}
-        {hasDiscount && (
-          <Badge className="bg-gradient-to-r from-red-500 to-red-600 text-white text-[10px] font-semibold shadow-lg rounded-full px-3 py-1">
-            {product.discountPercentage}% OFF
-          </Badge>
-        )}
-      </div>
+    <Card className="group relative h-full overflow-hidden flex flex-col rounded-2xl hover:shadow-2xl hover:-translate-y-2 transition-all duration-300">
+      {(product.discountPercentage ?? 0) > 0 && (
+        <Badge className="absolute top-3 left-3 z-10 bg-red-500 text-white rounded-full">{product.discountPercentage}% OFF</Badge>
+      )}
 
-      {/* Wishlist heart icon - not needed for now
-      <button
-        className={cn(
-          'absolute top-2 right-2 z-20 h-9 w-9 rounded-full',
-          'flex items-center justify-center',
-          'bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm',
-          'shadow-md hover:shadow-lg transition-all duration-200',
-          'border border-gray-200/50 dark:border-gray-700/50',
-          inWishlist && 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800',
-          (isLoading || loadingWishlist) && 'opacity-50 cursor-not-allowed'
-        )}
-        onClick={handleWishlist}
-        disabled={isLoading || loadingWishlist}
-        title={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
-      >
-        {isLoading || loadingWishlist ? (
-          <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin text-gray-400" />
-        ) : (
-          <Heart className={cn(
-            'w-4.5 h-4.5 transition-all duration-200',
-            inWishlist ? 'fill-red-500 text-red-500' : 'text-gray-600 dark:text-gray-300 hover:text-red-500'
-          )} />
-        )}
-      </button>
-      */}
-
-      {/* Image area */}
-      <Link to={`/products/${product.slug}`} className="block relative aspect-square overflow-hidden bg-gradient-to-b from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900 rounded-t-2xl">
-        <img
-          key={displayImage}
-          src={displayImage}
-          alt={product.name}
-          loading="lazy"
-          onError={(e) => {
-            const img = e.currentTarget;
-            if (!img.dataset.fallback) {
-              img.dataset.fallback = '1';
-              img.src = PLACEHOLDER_IMG;
-            }
-          }}
-          className="w-full h-full object-contain p-4 group-hover:scale-105 transition-transform duration-500"
-        />
-
-        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-          <div className="flex gap-2">
-            <Button size="icon" variant="secondary" className="w-10 h-10 rounded-full shadow-lg hover:scale-110 transition-transform" asChild>
-              <Link to={`/products/${product.slug}`}>
-                <Eye className="w-4 h-4" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-
-        {/* Prev / Next arrows – only when the variant has more than one image */}
-        {hasMultipleImages && (
+      {/* Fixed image height: every picture fits inside the same box */}
+      <Link to={`/products/${product.slug}`} className="relative block h-56 shrink-0 overflow-hidden bg-gray-50 dark:bg-gray-800">
+        <img src={images[index] || '/placeholder.png'} alt={product.name} loading="lazy"
+          className="absolute inset-0 w-full h-full object-contain p-4 group-hover:scale-105 transition-transform duration-500" />
+        {images.length > 1 && (
           <>
-            <button
-              type="button"
-              onClick={showPrevImage}
-              aria-label="Previous image"
-              className="absolute left-2 top-1/2 -translate-y-1/2 z-10 h-7 w-7 rounded-full bg-white/90 dark:bg-gray-800/90 shadow flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            >
+            <button type="button" aria-label="Previous image" onClick={move(-1)} className={cn(arrow, 'left-2')}>
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={showNextImage}
-              aria-label="Next image"
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-10 h-7 w-7 rounded-full bg-white/90 dark:bg-gray-800/90 shadow flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            >
+            <button type="button" aria-label="Next image" onClick={move(1)} className={cn(arrow, 'right-2')}>
               <ChevronRight className="w-4 h-4" />
             </button>
-
-            {/* Dots */}
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex gap-1">
-              {images.map((_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  aria-label={`Show image ${i + 1}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setImageIndex(i);
-                  }}
-                  className={cn(
-                    'h-1.5 rounded-full transition-all',
-                    i === safeIndex ? 'w-4 bg-primary' : 'w-1.5 bg-gray-400/70'
-                  )}
-                />
-              ))}
-            </div>
           </>
         )}
       </Link>
 
-      <div className="p-4 flex flex-col flex-1">
-        <div className="flex items-center gap-1.5 mb-2">
-          <BadgeCheck className="w-3.5 h-3.5 text-primary" />
-          <span className="text-xs font-medium text-gray-600 dark:text-gray-400">{product.brandName}</span>
-          <span className="text-xs text-gray-300 dark:text-gray-600">·</span>
-          <span className="text-xs text-gray-500 dark:text-gray-500">{product.categoryName}</span>
+      <div className="p-4 flex flex-col flex-1 gap-2">
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <BadgeCheck className="w-3.5 h-3.5 shrink-0 text-primary" />
+          <span className="truncate">{selected?.brand || product.brandName} · {product.categoryName}</span>
+        </div>
+        <div className="flex items-start justify-between gap-2">
+          <Link to={`/products/${product.slug}`} className="min-w-0 flex-1">
+            <h3 className="font-semibold text-sm leading-5 line-clamp-2 group-hover:text-primary">{product.name}</h3>
+          </Link>
+          <Button size="sm" onClick={addToCart} disabled={busy}
+            className={cn('h-8 shrink-0 rounded-full px-3 text-xs text-white', GRADIENT)}>
+            <ShoppingCart className="w-3.5 h-3.5 mr-1.5" />{saved ? 'Added' : 'Add to Cart'}
+          </Button>
         </div>
 
-        <Link to={`/products/${product.slug}`}>
-          <h3 className="font-semibold text-sm leading-snug mb-1.5 line-clamp-2 group-hover:text-primary transition-colors text-gray-900 dark:text-white">
-            {product.name}
-          </h3>
-        </Link>
-
-        {/* Color dots */}
-        {variantColors.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 mb-2">
-            {variantColors.map((vc: VariantColor) => (
-              <button
-                key={vc.variantId}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleVariantSelect(vc.variantId);
-                }}
-                className={cn(
-                  'w-5 h-5 rounded-full border-2 transition-all duration-200',
-                  selectedVariant?.id === vc.variantId
-                    ? 'ring-2 ring-primary ring-offset-1 border-primary'
-                    : 'hover:scale-110 hover:shadow-md'
-                )}
-                style={{
-                  backgroundColor: getColorHex(vc.color),
-                  borderColor: vc.color.toLowerCase() === 'white' ? '#E5E7EB' : 'rgba(0,0,0,0.1)'
-                }}
-                title={vc.color}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Price */}
-        <div className="mb-2 mt-1">
-          <span className="text-lg font-bold text-primary">{getDisplayPrice()}</span>
-          {hasMultipleVariants && (
-            <p className="text-xs text-gray-400 mt-0.5">Click color dot to see variant price</p>
-          )}
+        {/* One colour dot per variant, even when colours repeat */}
+        <div className="flex items-center gap-2 overflow-x-auto p-1">
+          {variants.map(v => {
+            const label = [v.part_code?.trim(), v.color, v.size].filter(Boolean).join(', ');
+            return (
+              <button key={v.id} type="button" title={label} aria-label={label}
+                aria-pressed={selected?.id === v.id}
+                onClick={() => { setVariantId(v.id); setImageIndex(0); }}
+                className={cn('h-4 w-4 shrink-0 rounded-full border border-gray-300',
+                  selected?.id === v.id && 'ring-2 ring-primary ring-offset-2')}
+                style={{ backgroundColor: DOTS[String(v.color).toLowerCase()] || '#CCCCCC' }} />
+            );
+          })}
         </div>
 
-        <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 mb-3 flex-1">
-          {product.shortDescription}
+        <span className="text-lg font-bold text-primary truncate">{price}</span>
+        <p className="text-xs leading-4 text-muted-foreground line-clamp-2">
+          {selected?.description || product.shortDescription}
         </p>
 
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <Button
-              asChild
-              size="sm"
-              className={cn(
-                'flex-1 h-9 text-xs rounded-full',
-                BRAND_GRADIENT,
-                'text-white shadow-lg hover:shadow-xl',
-                'transition-all duration-200'
-              )}
-            >
-              <Link to={`/products/${product.slug}`}>View Details</Link>
-            </Button>
-
-            <Button
-              size="sm"
-              variant="outline"
-              className={cn(
-                'flex-1 h-9 text-xs rounded-full',
-                'border-orange-400/60 text-orange-600',
-                'hover:text-white hover:border-transparent',
-                'transition-all duration-200',
-                BRAND_GRADIENT_HOVER,
-                isQuotationLoading && 'opacity-50 cursor-not-allowed'
-              )}
-              onClick={handleQuotationRequest}
-              disabled={isQuotationLoading}
-              title="Request for Quotation"
-            >
-              {isQuotationLoading ? (
-                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mx-auto" />
-              ) : (
-                <>
-                  <FileSpreadsheet className="w-4 h-4 mr-1.5" />
-                  <span>Quote</span>
-                </>
-              )}
-            </Button>
-          </div>
-
-          {/* Add to Cart */}
-          <Button
-            type="button"
-            size="sm"
-            onClick={handleAddToCart}
-            disabled={isLoading || loadingWishlist}
-            className={cn(
-              'w-full h-9 text-xs rounded-full text-white',
-              BRAND_GRADIENT,
-              'shadow-lg hover:shadow-xl transition-all duration-200'
-            )}
-          >
-            {isLoading ? (
-              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <>
-                <ShoppingCart className="w-4 h-4 mr-1.5" />
-                <span>Add to Cart</span>
-              </>
-            )}
+        <div className="mt-auto flex gap-2">
+          <Button asChild size="sm" className={cn('flex-1 rounded-full text-xs text-white', GRADIENT)}>
+            <Link to={`/products/${product.slug}`}>View Details</Link>
           </Button>
-
-          <label
-            className={cn(
-              'flex items-center gap-2 mt-1 select-none',
-              isCompareLoading ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-            )}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <input
-              type="checkbox"
-              checked={inCompare}
-              disabled={isCompareLoading}
-              onChange={handleCompareCheckbox}
-              onClick={(e) => e.stopPropagation()}
-              className={cn(
-                'h-4 w-4 rounded border-gray-300 dark:border-gray-600',
-                'text-primary focus:ring-primary focus:ring-offset-0',
-                'accent-primary cursor-pointer disabled:cursor-not-allowed'
-              )}
-            />
-            <span className="text-xs font-medium text-gray-600 dark:text-gray-400">Add to compare</span>
-            {isCompareLoading && (
-              <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin text-primary" />
-            )}
-          </label>
+          <Button size="sm" variant="outline" onClick={requestQuote} disabled={quoting}
+            className="flex-1 rounded-full text-xs border-orange-400/60 text-orange-600">
+            <FileSpreadsheet className="w-4 h-4 mr-1.5" />{quoting ? 'Sending...' : 'Quote'}
+          </Button>
         </div>
+        <label className="flex items-center gap-2 text-xs cursor-pointer">
+          <input type="checkbox" className="h-4 w-4 accent-primary" checked={inCompare} onChange={toggleCompare} />
+          Add to compare
+        </label>
       </div>
     </Card>
   );

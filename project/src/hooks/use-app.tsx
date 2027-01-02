@@ -1253,6 +1253,8 @@
 
 // use-app.tsx - Updated with variant_id support + guest subcategory validation
 
+// use-app.tsx - Updated with variant_id support + guest subcategory validation
+
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import type { WishlistLead, Inquiry, Product } from '@/types';
 import { toast } from 'sonner';
@@ -1267,8 +1269,8 @@ interface AppContextValue {
   loadingWishlist: boolean;
   isLoggedIn: boolean;
   addToWishlist: (productId: string, userId?: number, variantId?: number) => Promise<void>;
-  removeFromWishlist: (productId: string, userId?: number) => Promise<void>;
-  isInWishlist: (productId: string) => boolean;
+  removeFromWishlist: (productId: string, userId?: number, variantId?: number | null) => Promise<void>;
+  isInWishlist: (productId: string, variantId?: number | null) => boolean;
   addToCompare: (productId: string, userId?: number, variantId?: number, subCategoryName?: string) => Promise<void>;
   removeFromCompare: (productId: string, userId?: number) => Promise<void>;
   isInCompare: (productId: string) => boolean;
@@ -1297,7 +1299,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
-  // NEW: tracks the subcategory the guest's (non-logged-in) compare list is currently locked to.
+  // Tracks the subcategory the guest's (non-logged-in) compare list is currently locked to.
   // Mirrors what the backend does server-side with sub_category_id for logged-in users.
   const [compareSubCategoryName, setCompareSubCategoryName] = useState<string | null>(null);
 
@@ -1328,7 +1330,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('compareList', JSON.stringify([]));
     }
 
-    // NEW: Load the guest compare subcategory lock from localStorage
+    // Load the guest compare subcategory lock from localStorage
     const savedSubCat = localStorage.getItem('compareSubCategoryName');
     if (savedSubCat) {
       setCompareSubCategoryName(savedSubCat);
@@ -1437,7 +1439,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Update localStorage
         localStorage.setItem('compareList', JSON.stringify(productIds));
 
-        // NEW: sync the subcategory lock from the server data too, so switching
+        // Sync the subcategory lock from the server data too, so switching
         // between logged-in/guest states stays consistent
         if (result.data.length > 0) {
           const subCatName = result.data[0].subcategory_name || null;
@@ -1509,7 +1511,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // NEW: also resync the subcategory lock
+    // Also resync the subcategory lock
     const savedSubCat = localStorage.getItem('compareSubCategoryName');
     setCompareSubCategoryName(savedSubCat || null);
   }, []);
@@ -1577,7 +1579,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             marginTop: '70px',
           },
         });
-      } else if (result.message?.includes('already exists')) {
+      } else if (result.message?.includes('already')) {
         toast.info('Already in wishlist', {
           duration: 3000,
           position: 'top-right',
@@ -1616,7 +1618,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [currentUserId, isLoggedIn, fetchWishlistFromAPI]);
 
-  const removeFromWishlist = useCallback(async (productId: string, userId?: number) => {
+  const removeFromWishlist = useCallback(async (productId: string, userId?: number, variantId?: number | null) => {
     const uid = userId || currentUserId;
 
     if (!uid || !isLoggedIn) {
@@ -1646,18 +1648,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const response = await fetch(
-        `${API_BASE}/wishlist/user/${uid}/product/${parseInt(productId)}`,
-        {
-          method: 'DELETE',
+      // With a variant: delete only that row. Without: delete the product, as before.
+      let url = `${API_BASE}/wishlist/user/${uid}/product/${parseInt(productId)}`;
+
+      if (variantId !== undefined) {
+        const row = (wishlistProducts as any[]).find(
+          (p) => String(p.id) === String(productId) && (p.selected_variant_id ?? null) === variantId
+        );
+        if (!row) {
+          await fetchWishlistFromAPI(uid);
+          return;
         }
-      );
+        url = `${API_BASE}/wishlist/${row.wishlist_id}`;
+      }
+
+      const response = await fetch(url, {
+        method: 'DELETE',
+      });
 
       const result = await response.json();
 
       if (result.success) {
-        setWishlist((prev) => prev.filter((id) => id !== productId));
-        setWishlistProducts((prev) => prev.filter((p) => String(p.id) !== productId));
+        // Reload so other saved variants of the same product remain
+        await fetchWishlistFromAPI(uid);
         toast.success('Remove from Wishlist', {
           duration: 800,
           position: 'top-right',
@@ -1693,7 +1706,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       throw error;
     }
-  }, [currentUserId, isLoggedIn]);
+  }, [currentUserId, isLoggedIn, wishlistProducts, fetchWishlistFromAPI]);
 
   const clearWishlist = useCallback(async (userId: number) => {
     try {
@@ -1743,7 +1756,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const isInWishlist = useCallback((productId: string) => wishlist.includes(productId), [wishlist]);
+  const isInWishlist = useCallback((productId: string, variantId?: number | null) => {
+    if (variantId === undefined) return wishlist.includes(productId);
+    return (wishlistProducts as any[]).some(
+      (p) => String(p.id) === String(productId) && (p.selected_variant_id ?? null) === variantId
+    );
+  }, [wishlist, wishlistProducts]);
 
   // ========================================
   // COMPARE FUNCTIONS - NO LOGIN REQUIRED
@@ -1753,7 +1771,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     productId: string,
     userId?: number,
     variantId?: number,
-    subCategoryName?: string // NEW: caller passes the product's subcategory_name
+    subCategoryName?: string // caller passes the product's subcategory_name
   ) => {
     const uid = userId || currentUserId;
 
@@ -1784,7 +1802,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     // If no userId, store in localStorage only (no login required)
     if (!uid) {
-      // NEW: guest-side subcategory guard — mirrors the backend's DB check,
+      // Guest-side subcategory guard — mirrors the backend's DB check,
       // but now fires for guests too, no matter which button triggered addToCompare.
       if (
         compareList.length > 0 &&
@@ -1815,7 +1833,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       setCompareList((prev) => [...prev, productId]);
 
-      // NEW: lock the guest compare list to this subcategory once the first
+      // Lock the guest compare list to this subcategory once the first
       // product is added, so later additions from ANY entry point get validated.
       if (compareList.length === 0 && subCategoryName) {
         setCompareSubCategoryName(subCategoryName);
@@ -1929,7 +1947,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!uid) {
       setCompareList((prev) => {
         const next = prev.filter((id) => id !== productId);
-        // NEW: unlock the subcategory guard once the guest list is empty again
+        // Unlock the subcategory guard once the guest list is empty again
         if (next.length === 0) {
           setCompareSubCategoryName(null);
           localStorage.removeItem('compareSubCategoryName');
@@ -2031,7 +2049,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // If no userId, clear localStorage only
     if (!uid) {
       setCompareList([]);
-      // NEW: reset the guest subcategory lock
+      // Reset the guest subcategory lock
       setCompareSubCategoryName(null);
       localStorage.removeItem('compareSubCategoryName');
       toast.success('Compare list cleared', {
@@ -2062,7 +2080,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       if (result.success) {
         setCompareList([]);
-        // NEW: reset subcategory lock on server-side clear too
+        // Reset subcategory lock on server-side clear too
         setCompareSubCategoryName(null);
         localStorage.removeItem('compareSubCategoryName');
         toast.success(result.message || 'Compare list cleared', {

@@ -85,7 +85,7 @@ export const ADMIN_NAV = [
   //  { label: 'Variants', path: '/admin/variants', icon: 'ListChecks' },
    { label: 'Specifications', path: '/admin/specifications', icon: 'Settings2' },
   { label: 'Products', path: '/admin/products', icon: 'Package' },
-  { label: 'Wishlist Leads', path: '/admin/leads', icon: 'Heart' },
+  { label: 'Materials Leads', path: '/admin/leads', icon: 'ShoppingCart' },
     { label: 'Quotations', path: '/admin/quotations', icon: 'FileText' }, 
       { label: 'Orders', path: '/admin/orders', icon: 'ShoppingCart' },
   { label: 'Inquiries', path: '/admin/inquiries', icon: 'MessageSquare' },

@@ -137,7 +137,7 @@ export function PlaceOrder() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-lg font-bold">{chosen.length} selected, total {money(total)}</p>
             <Button onClick={placeOrder} disabled={!ready || saving || closed}>
-              {saving ? 'Placing order...' : 'Place Order'}
+              {saving ? 'Placing order...' : 'Push to Punch Out'}
             </Button>
           </div>
         </CardContent>

@@ -164,7 +164,7 @@ export function QuotationView() {
           </Badge>
           {canOrder && (
             <Button onClick={() => navigate(`/admin/quotations/${quotation.id}/place-order`)}>
-              <ShoppingCart className="w-4 h-4 mr-2" /> Place Order
+              <ShoppingCart className="w-4 h-4 mr-2" /> Push to Punch Out
             </Button>
           )}
         </div>
