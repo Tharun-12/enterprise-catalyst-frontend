@@ -1,10 +1,10 @@
-// product-excel-sections.tsx
+// product-excel-sections.tsx - ProductSelector (top) and ProductSheet (bottom)
+import { useState, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-const SPECS = ['CAT6', 'CAT6A'];
-
+// ================= ProductSelector =================
 type Key = 'spec_type' | 'color' | 'brand' | 'size';
 
 // "1 Mtr", "1 Mtrs " and "1mtrs" all match
@@ -83,7 +83,7 @@ export function ProductSelector({ variants, selected, onSelect, price, category,
     );
   };
 
-  const details: [string, React.ReactNode][] = [
+  const details: [string, ReactNode][] = [
     ['Part Code', current.part_code],
     ['Category', current.category || category],
     ['Description', current.description],
@@ -137,72 +137,195 @@ export function ProductSelector({ variants, selected, onSelect, price, category,
   );
 }
 
-const PRODUCT_SPEC = [
-  'Supports up to 500 MHz bandwidth for high-speed data transmission.',
-  'Designed for 10 Gigabit Ethernet (10GBASE-T) applications up to 100 metres.',
-  'Constructed with 24 AWG stranded copper conductors and RJ45 connectors.',
-  'Compliant with ANSI/TIA-568.2-D, ISO/IEC 11801 Class EA, and IEEE 802.3bt PoE standards.',
-];
+// ================= ProductSheet =================
+const MAX_COLUMNS = 4;
 
-const COMPARISON = [
-  ['Particulars', 'CAT6', 'CAT6A'],
-  ['Bandwidth', '250 MHz', '500 MHz'],
-  ['Maximum Data Rate', '1 Gbps (100 m), 10 Gbps (up to 55 m)', '10 Gbps (100 m)'],
-  ['Internal Design', 'Standard pair separation', 'Improved pair separation and crosstalk control'],
-  ['Typical Applications', 'Offices, LAN, CCTV', 'Data Centers, High-Speed Networks, Enterprise Backbone'],
-];
+const text = (v: unknown) => String(v ?? '').trim();
 
-const MODELS = [
-  ['Brand', 'CommScope CPCSSX2', 'CommScope NPC6ASZDB', 'Panduit UTP28X3BL', 'Panduit UTP6AX3BL'],
-  ['Product Series', 'GigaSPEED X10D', 'NETCONNECT', 'TX6A-28', 'TX6A'],
-  ['Conductor Type', '24 AWG Solid', '26 AWG Stranded', '28 AWG Stranded', '24 AWG Stranded'],
-  ['Cable OD', '7.24 mm', '5.84 mm', '4.7 mm', '6.0 mm'],
-  ['Jacket Material', 'PVC', 'LSZH', 'LSZH', 'LSZH'],
-  ['Bandwidth', '500 MHz', '500 MHz', '500 MHz', '500 MHz'],
-  ['Operating Temperature', '-10°C to +60°C', '-20°C to +60°C', '-10°C to +75°C', '-10°C to +75°C'],
-  ['PoE Support', 'IEEE 802.3bt Type 4 (90W)', 'IEEE 802.3bt Type 4 (90W)', 'IEEE 802.3af/at/bt', 'IEEE 802.3af/at/bt'],
-];
+// "Cat 6A", "CAT6 A", "Category 6" -> CAT6A / CAT6
+const cableType = (...sources: unknown[]) =>
+  sources.map(text).join(' | ')
+    .match(/cat(?:egory)?\s*-?\s*\d\s*[ae]?(?![a-z0-9])/i)?.[0]
+    .replace(/egory|\s|-/gi, '').toUpperCase() || '';
 
-function SheetTable({ title, rows }: { title: string; rows: string[][] }) {
+const specsOf = (raw: unknown): Record<string, string> => {
+  let value: any = raw;
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw); } catch { return {}; }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k.trim(), text(v)]).filter(([k, v]) => k && v));
+};
+
+const productType = (p: any) => cableType(p.product_name, p.product_description);
+const variantType = (v: any) => cableType(v.spec_type, v.variant_name, v.description);
+
+// Variant specifications win. Product specifications apply only to the same cable type,
+// so CAT6 values are never shown against a CAT6A part.
+const variantSpecs = (p: any, v: any) => {
+  const base = productType(p);
+  const own = variantType(v);
+  return { ...(!base || !own || base === own ? specsOf(p.specifications) : {}), ...specsOf(v.specifications) };
+};
+
+const unique = (list: string[]) =>
+  list.filter((x, i) => list.findIndex(y => y.toLowerCase() === x.toLowerCase()) === i);
+
+const lookup = (specs: Record<string, string>, label: string) =>
+  Object.entries(specs).find(([k]) => k.toLowerCase() === label.toLowerCase())?.[1];
+
+const money = (v: any) => {
+  const min = Number(v.min_price || v.price);
+  const max = Number(v.max_price || v.price);
+  const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+  if (!min && !max) return '';
+  return min && max && min !== max ? `${inr(min)} - ${inr(max)}` : inr(min || max);
+};
+
+function Table({ head, rows }: { head: ReactNode[]; rows: [string, ReactNode[]][] }) {
   return (
-    <Card className="p-6">
-      <h2 className="text-xl font-bold mb-4">{title}</h2>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm border-collapse">
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={row[0]} className={cn(i === 0 && 'font-semibold bg-muted/40')}>
-                {row.map((cell, j) =>
-                  j === 0
-                    ? <th key={j} scope="row" className="border px-3 py-2 text-left">{cell}</th>
-                    : <td key={j} className="border px-3 py-2">{cell}</td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm border-collapse">
+        <thead>
+          <tr className="bg-muted/40">
+            {head.map((cell, i) => <th key={i} className="border px-3 py-2 text-left align-top">{cell}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, cells]) => (
+            <tr key={label}>
+              <th scope="row" className="border px-3 py-2 text-left">{label}</th>
+              {cells.map((cell, i) => <td key={i} className="border px-3 py-2">{cell || '-'}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-// Shown only for CAT6 / CAT6A products, so phones etc. are unaffected
-export function ProductSheet({ spec }: { spec?: string }) {
-  const type = (spec || '').replace(/\s+/g, '').toUpperCase();
-  if (!SPECS.includes(type)) return null;
+const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <Card className="p-6">
+    <h2 className="text-xl font-bold mb-4">{title}</h2>
+    {children}
+  </Card>
+);
+
+interface Props {
+  product: any;      // raw API product being viewed
+  products: any[];   // all raw API products
+  selected: any;     // selected variant
+}
+
+export function ProductSheet({ product, products, selected }: Props) {
+  // Same subcategory, current product first
+  const peers = [product, ...products.filter(p =>
+    p.id !== product.id && p.sub_category_id != null && p.sub_category_id === product.sub_category_id)];
+
+  // ---- Product Spec: one bullet per line of extra_information ----
+  const bullets = text(selected?.features || product.extra_information)
+    .split(/\r?\n|•/).map(s => s.trim()).filter(Boolean);
+  const current = selected ? variantSpecs(product, selected) : specsOf(product.specifications);
+
+  // ---- Comparison: by cable type (CAT6, CAT6A...), otherwise by product ----
+  const groups = new Map<string, Record<string, string>>();
+  const addGroup = (name: string, specs: Record<string, string>) => {
+    if (!Object.keys(specs).length) return;
+    groups.set(name, { ...specs, ...groups.get(name) });
+  };
+  const isCable = !!(productType(product) || (selected && variantType(selected)));
+  peers.forEach(p => {
+    if (isCable) {
+      if (productType(p)) addGroup(productType(p), specsOf(p.specifications));
+      (p.variants || []).forEach((v: any) => {
+        if (variantType(v)) addGroup(variantType(v), specsOf(v.specifications));
+      });
+    } else {
+      addGroup(text(p.product_name), specsOf(p.specifications));
+    }
+  });
+  const columns = Array.from(groups.entries()).slice(0, MAX_COLUMNS);
+  const comparisonRows: [string, ReactNode[]][] = unique(columns.flatMap(([, s]) => Object.keys(s)))
+    .map(label => [label, columns.map(([, s]) => lookup(s, label))]);
+
+  // ---- Add to compare: the user picks the models ----
+  const models = peers.flatMap(p => (p.variants || []).map((v: any) => ({
+    id: v.id as number,
+    p,
+    v,
+    specs: variantSpecs(p, v),
+    name: [text(v.brand || p.product_brand), text(v.part_code) || text(p.product_name)].join(' '),
+  })));
+  const [ids, _setIds] = useState<number[]>(() => models.slice(0, MAX_COLUMNS).map(m => m.id));
+  const chosen = models.filter(m => ids.includes(m.id));
+
+  const field = (label: string, get: (m: any) => ReactNode): [string, ReactNode[]] => [label, chosen.map(get)];
+  const modelRows = [
+    field('Brand', m => text(m.v.brand || m.p.product_brand)),
+    field('Product Series', m => text(m.p.product_series)),
+    field('Cable Category', m => variantType(m.v)),
+    ...unique(chosen.flatMap(m => Object.keys(m.specs))).map(label => field(label, m => lookup(m.specs, label))),
+    field('Color', m => text(m.v.color)),
+    field('Size', m => text(m.v.size)),
+    field('Availability', m => text(m.v.availability)),
+    field('Price', m => money(m.v)),
+    field('Warranty', m => text(m.p.warranty)),
+    field('Data Sheet', m => /^https?:\/\//i.test(text(m.v.datasheet_url)) && (
+      <a href={m.v.datasheet_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Open</a>
+    )),
+  ].filter(([, cells]) => cells.some(Boolean));
 
   return (
     <div className="space-y-6 mb-12">
-      {type === 'CAT6A' && (
-        <Card className="p-6">
-          <h2 className="text-xl font-bold mb-4">Product Spec</h2>
-          <ul className="list-disc pl-5 space-y-1 text-sm">
-            {PRODUCT_SPEC.map(line => <li key={line}>{line}</li>)}
-          </ul>
-        </Card>
+      {(bullets.length > 0 || Object.keys(current).length > 0) && (
+        <Section title="Product Spec">
+          {bullets.length > 0 && (
+            <ul className="list-disc pl-5 space-y-1 text-sm mb-4">
+              {bullets.map((line, i) => <li key={i}>{line}</li>)}
+            </ul>
+          )}
+          <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+            {Object.entries(current).map(([k, v]) => (
+              <div key={k} className="flex gap-2"><dt className="font-semibold">{k}:</dt><dd>{v}</dd></div>
+            ))}
+          </dl>
+        </Section>
       )}
-      <SheetTable title="Comparison" rows={COMPARISON} />
-      {type === 'CAT6A' && <SheetTable title="Add to compare" rows={MODELS} />}
+
+      {comparisonRows.length > 0 && (
+        <Section title="Comparison">
+          <Table head={['Particulars', ...columns.map(([name]) => name)]} rows={comparisonRows} />
+        </Section>
+      )}
+
+      {models.length > 1 && (
+        <Section title="Add to compare">
+          {/* <select
+            className="h-9 w-full sm:max-w-sm border rounded-md bg-background px-2 text-sm mb-4"
+            value=""
+            disabled={chosen.length >= MAX_COLUMNS}
+            onChange={e => setIds([...ids, Number(e.target.value)])}
+          >
+            <option value="">
+              {chosen.length >= MAX_COLUMNS ? `Remove one to add another (max ${MAX_COLUMNS})` : '+ Add a model'}
+            </option>
+            {models.filter(m => !ids.includes(m.id)).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select> */}
+          {chosen.length > 0 && (
+            <Table
+              head={['Particulars', ...chosen.map(m => (
+                <span key={m.id}>
+                  {m.name}
+                  {/* <button type="button" onClick={() => setIds(ids.filter(id => id !== m.id))}
+                    className="block text-xs font-normal text-muted-foreground hover:text-red-600">Remove</button> */}
+                </span>
+              ))]}
+              rows={modelRows}
+            />
+          )}
+        </Section>
+      )}
     </div>
   );
 }

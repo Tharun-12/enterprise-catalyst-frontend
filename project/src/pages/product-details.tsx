@@ -315,7 +315,7 @@ export function ProductDetailsPage() {
         </div>
       </div>
 
-      <ProductSheet spec={selected?.spec_type} />
+            <ProductSheet key={raw.id} product={raw} products={data.products} selected={selected} />
 
       {related.length > 0 && (
         <div>
